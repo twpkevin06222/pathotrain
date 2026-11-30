@@ -134,6 +134,14 @@ def test_export_writes_the_card_patholamina_reads_and_registers_it(monkeypatch, 
             Path(out).mkdir(parents=True, exist_ok=True)
             (Path(out) / "config.json").write_text("{}")
 
+    class SavesV5Processor(Saves):  # transformers 5's layout, which vLLM's 4.x can't read
+        def save_pretrained(self, out):
+            super().save_pretrained(out)
+            processor = {"image_processor": {"size": {"longest_edge": 9}}, "processor_class": "P"}
+            (Path(out) / "processor_config.json").write_text(json.dumps(processor))
+            tokenizer = {"extra_special_tokens": ["<|im_start|>"]}
+            (Path(out) / "tokenizer_config.json").write_text(json.dumps(tokenizer))
+
     provenance = {
         "model": "qwen3-vl-2b",
         "base": "Qwen/Qwen3-VL-2B-Instruct@abc",
@@ -142,7 +150,9 @@ def test_export_writes_the_card_patholamina_reads_and_registers_it(monkeypatch, 
         "git_commit": "deadbeef",
     }
     monkeypatch.setattr(
-        pathovlm_export, "load_finetuned", lambda checkpoint: (Saves(), Saves(), provenance)
+        pathovlm_export,
+        "load_finetuned",
+        lambda checkpoint: (Saves(), SavesV5Processor(), provenance),
     )
     with pytest.raises(ValueError, match="mpp"):
         pathovlm_export.export(tmp_path / "ckpt", tmp_path / "bad", mpp=0)
@@ -156,6 +166,10 @@ def test_export_writes_the_card_patholamina_reads_and_registers_it(monkeypatch, 
     assert card["input"] == {"mpp": 0.5} and card["prompt"] == provenance["prompt"]
     assert card["provenance"]["base_model"] == "Qwen/Qwen3-VL-2B-Instruct@abc"
     assert (out / "pathotrain.json").is_file()
+    image = json.loads((out / "preprocessor_config.json").read_text())
+    assert image == {"size": {"longest_edge": 9}, "processor_class": "P"}
+    tokenizer = json.loads((out / "tokenizer_config.json").read_text())
+    assert tokenizer == {"additional_special_tokens": ["<|im_start|>"]}
 
     client = MlflowClient(sqlite_store(db)["tracking_uri"])
     uri = client.get_model_version_download_uri("pathovlm", "1")

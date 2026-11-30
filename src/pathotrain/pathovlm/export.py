@@ -76,6 +76,28 @@ def model_card(provenance: dict, checkpoint: str | Path, mpp: float, name: str) 
     }
 
 
+def _legacy_layout(out: Path) -> None:
+    """Also write the processor and tokenizer the way transformers 4.x reads them, for
+    servers pinned to it (vLLM 0.11 ships 4.57): ``preprocessor_config.json`` and
+    ``video_preprocessor_config.json`` from transformers 5's ``processor_config.json``,
+    and ``extra_special_tokens`` as a list renamed to ``additional_special_tokens``."""
+    processor_file = out / "processor_config.json"
+    if processor_file.exists():
+        config = json.loads(processor_file.read_text())
+        for key, file in [
+            ("image_processor", "preprocessor_config.json"),
+            ("video_processor", "video_preprocessor_config.json"),
+        ]:
+            if key in config:
+                sub = {**config[key], "processor_class": config.get("processor_class")}
+                (out / file).write_text(json.dumps(sub, indent=2) + "\n")
+    tokenizer_file = out / "tokenizer_config.json"
+    tokenizer = json.loads(tokenizer_file.read_text())
+    if isinstance(tokenizer.get("extra_special_tokens"), list):
+        tokenizer["additional_special_tokens"] = tokenizer.pop("extra_special_tokens")
+        tokenizer_file.write_text(json.dumps(tokenizer, indent=2) + "\n")
+
+
 def export(
     checkpoint: str | Path,
     out_dir: str | Path,
@@ -96,6 +118,7 @@ def export(
     out = Path(out_dir)
     model.save_pretrained(out)
     processor.save_pretrained(out)
+    _legacy_layout(out)
     record = {"provenance": provenance, "checkpoint": str(Path(checkpoint).resolve())}
     (out / "pathotrain.json").write_text(json.dumps(record, indent=2) + "\n")
     (out / experiment.CARD_FILE).write_text(json.dumps(card, indent=2) + "\n")
