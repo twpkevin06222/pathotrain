@@ -239,7 +239,7 @@ class ConceptTask(Task):
         presence: float = 1.0,
         min_size: int = 10,
         threshold: float = 0.5,
-        lr: float = 1e-4,
+        lr: float = 1e-5,  # 1e-4 wrecks SAM 3's pretrained DETR within an epoch
         weight_decay: float = 0.01,
         warmup_epochs: float = 0,
     ) -> None:

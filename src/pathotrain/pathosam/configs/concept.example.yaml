@@ -27,7 +27,7 @@ task:
   presence: 1.0
   min_size: 10              # px; smaller nuclei are not targets
   threshold: 0.5            # validation: score x presence to keep a detection
-  lr: 1.0e-4
+  lr: 1.0e-5                # 1e-4 collapsed text F1 within one epoch (0.78 -> 0.02)
   weight_decay: 0.01
   warmup_epochs: 0.5
 
