@@ -56,14 +56,18 @@ def paint(
 
 class Sam3Prompter:
     """SAM 3 (the full model: text encoder, detector and mask decoder) for text prompts.
-    Each image batch is encoded once and reused for every prompt."""
+    Each image batch is encoded once and reused for every prompt. ``model`` is a
+    ``Sam3Model`` to use instead of the pinned weights, e.g. one fine-tuned by
+    :mod:`pathotrain.pathosam.train`."""
 
-    def __init__(self, device: str | None = None, revision: str = SAM3_REVISION) -> None:
+    def __init__(
+        self, device: str | None = None, revision: str = SAM3_REVISION, model=None
+    ) -> None:
         from transformers import Sam3Model, Sam3Processor
 
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.processor = Sam3Processor.from_pretrained(SAM3_REPO, revision=revision)
-        self.model = Sam3Model.from_pretrained(SAM3_REPO, revision=revision)
+        self.model = model or Sam3Model.from_pretrained(SAM3_REPO, revision=revision)
         self.model.to(self.device).eval()
 
     @torch.no_grad()
@@ -97,7 +101,8 @@ class Sam3Prompter:
 
 
 def evaluate(cfg: dict, split: str, prompter: Sam3Prompter | None = None) -> dict[str, float]:
-    """Score SAM 3's prompted detections on ``cfg["data"][split]`` at every threshold."""
+    """Score SAM 3's prompted detections on ``cfg["data"][split]`` (its first ``limit``
+    tiles, with one) at every threshold."""
     prompts = cfg["prompts"]
     typed = isinstance(prompts, dict)
     by_type = {int(k): v for k, v in prompts.items()} if typed else {1: prompts}
@@ -105,12 +110,13 @@ def evaluate(cfg: dict, split: str, prompter: Sam3Prompter | None = None) -> dic
     num_classes = cfg.get("num_classes", max(by_type) + 1)
     names = cfg.get("class_names") or [str(i) for i in range(num_classes)]
     dataset = InstanceTileFolderDataset(**cfg["data"][split])
+    n = min(len(dataset), cfg.get("limit") or len(dataset))
     prompter = prompter or Sam3Prompter()
     pq = {t: PanopticQuality(num_classes) for t in thresholds}
     found = dict.fromkeys(thresholds, 0)
     batch = cfg.get("batch_size", 8)
-    for start in range(0, len(dataset), batch):
-        idx = range(start, min(len(dataset), start + batch))
+    for start in range(0, n, batch):
+        idx = range(start, min(n, start + batch))
         images = [Image.open(dataset.samples[i][0]).convert("RGB") for i in idx]
         detections = prompter.detect(
             images, list(by_type.values()), thresholds[0], cfg.get("mask_threshold", 0.5)
@@ -125,7 +131,7 @@ def evaluate(cfg: dict, split: str, prompter: Sam3Prompter | None = None) -> dic
                 pq[t].update(true, true_types, pred, pred_types)
                 found[t] += int(pred.max())
         if start % (batch * 25) == 0:
-            logger.info("{}: {}/{} tiles", split, idx[-1] + 1, len(dataset))
+            logger.info("{}: {}/{} tiles", split, idx[-1] + 1, n)
     metrics = {}
     for t in thresholds:
         r = pq[t].compute()
@@ -134,7 +140,7 @@ def evaluate(cfg: dict, split: str, prompter: Sam3Prompter | None = None) -> dic
         if typed:
             per_type = zip(names[1:], r["pq"][1:], strict=True)
             metrics |= {f"{split}/pq_{n}@{t}": v.item() for n, v in per_type}
-        metrics[f"{split}/nuclei_per_tile@{t}"] = found[t] / len(dataset)
+        metrics[f"{split}/nuclei_per_tile@{t}"] = found[t] / n
     return metrics
 
 

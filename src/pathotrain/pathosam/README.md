@@ -49,6 +49,11 @@ is scored like `cellseg.eval` (`bpq`, `mpq`, `pq_<type>`, `dq`, `sq`) at every t
 `exemplar.thresholds`, so it compares directly with the trained cellseg models. The example
 nucleus itself counts, as an annotator's box would.
 
+**`text`: SAM 3's concept model with text prompts alone** (with a `text` section in the
+config). It's scored exactly as `cellseg.prompted` scores text prompts, with the same
+`prompts`, `thresholds`, `mask_threshold` and `batch_size`. One phrase per type gives
+typed PQ; a single phrase (`prompts: cell`) gives binary PQ only.
+
 Metrics are keyed `<split>/<evaluation>/<metric>`.
 
 ## Fine-tuning the point and box model
@@ -92,7 +97,13 @@ the SAM License. A model trained on PanNuke is also non-commercial.
 ```bash
 cp src/pathotrain/pathosam/configs/concept.example.yaml concept.yaml   # set the paths
 python -m pathotrain.pathosam.train concept.yaml
+python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only text \
+    --checkpoint runs/pathosam-concept/checkpoints/best.ckpt
 ```
+
+`--checkpoint` routes by model type. A concept checkpoint replaces the `Sam3Model` that
+`text` and `exemplar` use. A point and box checkpoint replaces the tracker. The other
+evaluations stay zero-shot.
 
 `task_type: concept` fine-tunes `Sam3Model`, which text prompts and the sam3 service's
 `/detect` use. The ViT stays frozen, so the tracker still reads the features it was trained

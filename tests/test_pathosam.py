@@ -188,7 +188,7 @@ def test_exemplar_sends_each_box_with_its_types_text(monkeypatch, tmp_path):
     calls = []
 
     class FakeExemplar:  # finds exactly the true nuclei of the example's type
-        def __init__(self, device):
+        def __init__(self, device, model=None):
             pass
 
         def detect(self, image, boxes, threshold, mask_threshold, texts=None):
@@ -314,6 +314,54 @@ def test_vocabulary_parses_synonyms_and_classes():
         pathosam_export.vocabulary(["=x"])
 
 
+def test_text_evaluation_scores_a_concept_checkpoint_as_cellseg_prompted_does(
+    monkeypatch, tmp_path
+):
+    from PIL import Image
+
+    from pathotrain.cellseg import prompted
+    from pathotrain.pathosam import eval as pathosam_eval
+    from pathotrain.pathosam import train as pathosam_train
+
+    inst = np.zeros((32, 32), np.uint8)
+    inst[2:10, 2:10], inst[20:30, 20:30] = 1, 2
+    types = np.where(inst == 1, 1, np.where(inst == 2, 5, 0)).astype(np.uint8)
+    for folder, array in (
+        ("img", np.zeros((32, 32, 3), np.uint8)),
+        ("inst", inst),
+        ("type", types),
+    ):
+        (tmp_path / folder).mkdir()
+        Image.fromarray(array).save(tmp_path / folder / "a.png")
+    concept = _tiny_concept(monkeypatch)
+    monkeypatch.setattr(pathosam_train, "load_model", lambda path: (concept, {}))
+    used = []
+
+    class FakePrompter:  # finds exactly the true nuclei of each prompt's type
+        def __init__(self, device=None, model=None):
+            used.append(model)
+
+        def detect(self, images, prompts, threshold, mask_threshold):
+            by_prompt = {"inflammatory cell": inst == 1, "neoplastic cell": inst == 2}
+            return [{p: [(0.9, by_prompt[p])] for p in prompts} for _ in images]
+
+    monkeypatch.setattr(prompted, "Sam3Prompter", FakePrompter)
+    data = {"images": tmp_path / "img", "instances": tmp_path / "inst", "types": tmp_path / "type"}
+    cfg = {
+        "num_classes": 6,
+        "data": {"val": data},
+        "text": {"prompts": {1: "inflammatory cell", 5: "neoplastic cell"}, "thresholds": [0.5]},
+    }
+    metrics = pathosam_eval.evaluate(cfg, "val", only="text", checkpoint="best.ckpt")
+    assert used == [concept.sam]  # the fine-tuned Sam3Model, not the pinned one
+    assert metrics["val/text/bpq@0.5"] == 1 and metrics["val/text/mpq@0.5"] == 1
+    assert metrics["val/text/nuclei_per_tile@0.5"] == 2
+    with pytest.raises(ValueError, match="concept model"):
+        pathosam_eval.evaluate(cfg, "val", only="tracker", checkpoint="best.ckpt")
+    with pytest.raises(ValueError, match="text section"):
+        pathosam_eval.evaluate({k: v for k, v in cfg.items() if k != "text"}, "val", only="text")
+
+
 def test_example_config_is_valid():
     import inspect
     from importlib.resources import files
@@ -327,6 +375,7 @@ def test_example_config_is_valid():
     for split in ("val", "test"):
         assert set(cfg["data"][split]) <= args
     assert len(cfg["class_names"]) == cfg["num_classes"]
+    assert len(cfg["text"]["prompts"]) == cfg["num_classes"] - 1
     from pathotrain.pathosam.task import ConceptTask
 
     for name, task in (("interactive", InteractiveTask), ("concept", ConceptTask)):
