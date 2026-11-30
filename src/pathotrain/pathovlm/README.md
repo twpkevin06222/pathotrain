@@ -461,7 +461,9 @@ python -m pathotrain.pathovlm.export runs/<name>/checkpoint-7371 exported/<name>
 Writes:
 - the base model with the adapter merged into its weights (bf16
   `model*.safetensors`, `config.json`);
-- the processor with the image settings it was trained with;
+- the processor with the image settings it was trained with, also in the layout
+  transformers 4.x reads (`preprocessor_config.json`, `additional_special_tokens`), for
+  servers pinned to it: vLLM 0.11 ships 4.57;
 - `pathotrain.json`, the checkpoint's provenance: base model and revision, image
   settings, LoRA settings, prompt and git commit;
 - `model_card.json`, the card patholamina's VLM reads. It holds the task
@@ -492,8 +494,29 @@ Checked on the `qwen3-vl-4b` final checkpoint: an 8.3 GB folder whose weights
 equal the in-memory merge tensor for tensor, and whose answers on 512 test
 questions equal `eval --adapter`'s run with the same batches. Answers can differ
 for ~2% of questions when they are batched differently: in bf16, the padding in
-a batch changes the numbers slightly. Quantized exports (FP8, AWQ, GGUF), each
-re-scored on PathVQA test, are not built yet.
+a batch changes the numbers slightly. Quantized exports (FP8, AWQ, GGUF) are not
+built yet; vLLM's own FP8 quantization at load time is scored below.
+
+### Served by vLLM
+
+The `qwen3-vl-2b` final checkpoint (step 7371), exported as above and served by vLLM
+0.11 with `--quantization fp8` (weights quantized when it loads), scored on PathVQA test
+(6,719 questions) through its chat API: the same prompt (image, question, instruction),
+greedy, 32 new tokens, with `metrics.score`.
+
+| Model | closed_acc | open_em | open_f1 | open_recall |
+|---|---|---|---|---|
+| `eval --adapter`, bf16 | 0.918 | 0.326 | 0.369 | 0.371 |
+| vLLM, FP8 | 0.914 | 0.329 | 0.372 | 0.375 |
+
+- The scores are level: the differences are under the seed-to-seed spread of the LoRA
+  runs (0.3 points closed, 1 point open).
+- The answers are not identical. vLLM gives the bf16 answer to 98% of closed
+  questions (78 of 3,362 differ: 32 right only with vLLM, 46 only with bf16) and 66% of
+  open ones (1,136 of 3,357 differ: 112 and 100). Most open answers that change are
+  wrong either way.
+- Not separated: how much of the change is FP8 and how much vLLM's own image
+  preprocessing and batching.
 
 ## Design notes
 
