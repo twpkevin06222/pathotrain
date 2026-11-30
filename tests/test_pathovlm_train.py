@@ -124,7 +124,7 @@ def test_trl_run_logs_like_pathotrain_and_saves_adapter_checkpoints(tmp_path, mo
         vlm_eval.main(["qwen3-vl-2b", *args, "--adapter", str(checkpoints[-1])])
 
     # The merged export answers as the adapter does, from its folder alone.
-    exported = vlm_export.export(checkpoints[-1], tmp_path / "exported")
+    exported = vlm_export.export(checkpoints[-1], tmp_path / "exported", mpp=0.5)
     merged = AutoModelForImageTextToText.from_pretrained(exported)
     reloaded = AutoProcessor.from_pretrained(exported)
     assert reloaded.image_processor.size == processor.image_processor.size

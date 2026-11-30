@@ -50,7 +50,7 @@ extra. The full list of extras:
 | `histossl` | peft | LoRA adaptation in `pathotrain.histossl`, `pathotrain.pathoclip`, and the ViT encoders of `segmentation` and `cellseg` |
 | `pathogen` | diffusers | `pathotrain.pathogen` |
 | `pathovlm` | trl (pinned), peft, num2words | `pathotrain.pathovlm` |
-| `export` | onnx, onnxruntime | ONNX export of any trained model |
+| `export` | onnx, onnxruntime-gpu | ONNX export of any trained model |
 | `all` | every extra above | everything |
 
 ```bash
@@ -126,7 +126,7 @@ config.yaml`); see each module's README for its data layout and options.
 |---|---|---|---|
 | [`segmentation`](src/pathotrain/segmentation/README.md) | Tissue / region segmentation from GeoJSON annotations | [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch) (U-Net, U-Net++, DeepLabV3+, UPerNet, SegFormer, ...), [nnU-Net](https://github.com/MIC-DKFZ/dynamic-network-architectures) networks, and `pathofm` backbones as encoders | `segmentation/config.example.yaml` |
 | [`cellseg`](src/pathotrain/cellseg/README.md) | Nucleus segmentation and typing: semantic, instance (HoVer-Net style, PQ metrics, ONNX export), a CellViT++ cell classifier, and zero-shot SAM 3 from text prompts | HoVer-Net, HoVer-NeXt and CellViT written from the papers, on timm ImageNet or `pathofm` encoders | `cellseg/configs/*.example.yaml` |
-| [`pathosam`](src/pathotrain/pathosam/README.md) | Interactive (click / box) and example-box segmentation with SAM 3; zero-shot baselines with simulated prompts (IoU, clicks to 85 / 90% IoU, PQ) | [transformers](https://github.com/huggingface/transformers) SAM 3 (`Sam3TrackerModel`, `Sam3Model`; gated, SAM License) | `pathosam/configs/*.example.yaml` |
+| [`pathosam`](src/pathotrain/pathosam/README.md) | Interactive (click / box), example-box and text-prompt segmentation with SAM 3: zero-shot baselines with simulated prompts (IoU, clicks to 85 / 90% IoU, PQ), fine-tuning of the click / box model on simulated sessions and of the text model on typed nuclei, and export of one serving folder with a prompt vocabulary | [transformers](https://github.com/huggingface/transformers) SAM 3 (`Sam3TrackerModel`, `Sam3Model`; gated, SAM License) | `pathosam/configs/*.example.yaml` |
 | [`pathocls`](src/pathotrain/pathocls/README.md) | Tile classification: a linear probe on a frozen foundation model (cached embeddings, or online with augmentation) or a fine-tuned one, exported to ONNX for pathoinfer | `pathofm` backbones (or histossl checkpoints) or timm models, with a linear or MLP head | `pathocls/config.example.yaml` |
 | [`detection`](src/pathotrain/detection/README.md) | Cell / object detection | [RF-DETR](https://github.com/roboflow/rf-detr) nano to large (DINOv2 backbone, DETR decoder), COCO-pretrained | `detection/config.example.yaml` |
 | [`pathogen`](src/pathotrain/pathogen/README.md) | Virtual staining (e.g. H&E to IHC) from registered tile pairs | [diffusers](https://github.com/huggingface/diffusers): latent diffusion with a frozen SD VAE and a UNet (DDPM / DDIM), or SiT with rectified flow and REPA | `pathogen/config.example.yaml` |
@@ -144,7 +144,7 @@ These support the trainable modules and have no training of their own.
 | `engine` | The trainer all tasks share: `Task` contract, `Trainer` on Lightning Fabric (devices, DDP, mixed precision, gradient accumulation and clipping), `ModelCheckpoint` / `EarlyStopping` callbacks, MLflow and CSV loggers, warmup-cosine schedule, Optuna `sweep`, YAML config loading |
 | [`pathofm`](src/pathotrain/pathofm/README.md) | Pathology foundation models, and SAM 3's image encoder, as frozen or trainable backbones, with their model-card preprocessing and tile / dense embeddings (see below) |
 | [`registration`](src/pathotrain/registration/README.md) | Rigid alignment of a non-H&E slide (IHC, special stain) to its H&E slide, with an overlay check; feeds paired tiles to `pathogen` |
-| `experiment.py` | The plumbing behind every config-driven `train` / `eval` / `export` command: `start` (copy the config, start `train.log`, seed), `fit` (wire trainer, callbacks, loggers and data loaders from the config), `evaluate` / `log_eval`, `export_onnx` (ONNX graph with its preprocessing metadata) and `register_onnx` (MLflow model registry), and config `normalisation` presets |
+| `experiment.py` | The plumbing behind every config-driven `train` / `eval` / `export` command: `start` (copy the config, start `train.log`, seed), `fit` (wire trainer, callbacks, loggers and data loaders from the config), `evaluate` / `log_eval`, `export_onnx` (ONNX graph with its preprocessing metadata), `register_onnx` and `register_folder` (MLflow model registry), and config `normalisation` presets |
 
 ### Foundation models in `pathofm`
 
