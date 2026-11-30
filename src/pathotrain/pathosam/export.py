@@ -3,10 +3,13 @@
     python -m pathotrain.pathosam.export out/ --checkpoint best.ckpt --mpp 0.25 \\
         --register pathosam                                       # the model folder
     python -m pathotrain.pathosam.export out/ --mpp 0.25          # zero-shot SAM 3
+    python -m pathotrain.pathosam.export out/ --checkpoint best.ckpt \\
+        --concept-checkpoint concept/best.ckpt                    # both halves fine-tuned
     python -m pathotrain.pathosam.export onnx/ --checkpoint best.ckpt --onnx
 
 The model folder (:func:`export`), for patholamina's sam3 service: ``model.safetensors``
-(SAM 3 with the fine-tuned tracker merged in) with SAM 3's config and processor files, and
+(SAM 3 with the fine-tuned tracker and, with ``--concept-checkpoint``, the fine-tuned
+concept model merged in) with SAM 3's config and processor files, and
 ``model_card.json`` (task ``promptable_segmentation``, ``input.mpp`` the training mpp,
 ``prompt_vocabulary``: ``[{phrase, synonyms, class_id}]``, one class per ``class_id``). ``--register NAME`` adds it to the MLflow registry with the card at
 the version's artifact root, as patholamina's ``register_model.py`` expects.
@@ -60,7 +63,7 @@ from pathotrain import experiment
 from pathotrain.engine import MLflowLogger
 from pathotrain.engine.logger import sqlite_store
 from pathotrain.pathofm.sam3 import SAM3_REPO, SAM3_REVISION, cache_rope
-from pathotrain.pathosam.model import PAD, InteractiveSam, to_tile
+from pathotrain.pathosam.model import PAD, ConceptSam, InteractiveSam, to_tile
 
 # Text prompts SAM 3 finds nuclei with on H&E (PanNuke presence: "cell" 0.99, "neoplastic
 # cell" 0.85; "nucleus" 0.08 and "tumor cell" 0.36 are left out).
@@ -128,13 +131,21 @@ def _decoder_inputs(
     return (*fpn, points, labels, mask_input, has_mask)
 
 
-def _load(checkpoint: str | Path | None) -> tuple[InteractiveSam, dict, str]:
-    """The model, its training config (``{}`` zero-shot) and its SAM 3 revision."""
+def _load(
+    checkpoint: str | Path | None, kind: type = InteractiveSam
+) -> tuple[InteractiveSam | ConceptSam, dict, str]:
+    """The model, its training config (``{}`` zero-shot) and its SAM 3 revision.
+
+    Raises:
+        TypeError: the checkpoint holds another kind of model than ``kind``.
+    """
     if checkpoint is None:
-        return InteractiveSam(), {}, SAM3_REVISION
+        return kind(), {}, SAM3_REVISION
     from pathotrain.pathosam.train import load_model
 
     model, cfg = load_model(checkpoint)
+    if not isinstance(model, kind):
+        raise TypeError(f"{checkpoint} holds a {type(model).__name__}, not a {kind.__name__}")
     return model, cfg, cfg.get("model", {}).get("revision", SAM3_REVISION)
 
 
@@ -164,6 +175,24 @@ def merge_tracker(tracker: nn.Module, base: dict[str, Tensor]) -> dict[str, Tens
             full = f"tracker_model.{key}"
         if full not in merged:
             raise KeyError(f"tracker weight {key} has no {full} in SAM 3's checkpoint")
+        merged[full] = value.detach().to("cpu", merged[full].dtype).contiguous()
+    return merged
+
+
+def merge_concept(concept: nn.Module, base: dict[str, Tensor]) -> dict[str, Tensor]:
+    """SAM 3's full state dict ``base`` with ``concept``'s (``Sam3Model``) weights put in,
+    except its frozen ViT (the tracker's too, so a fine-tuned tracker merges alongside).
+
+    Raises:
+        KeyError: a concept weight has no place in ``base``.
+    """
+    merged = dict(base)
+    for key, value in concept.state_dict().items():
+        if key.startswith("vision_encoder.backbone."):
+            continue
+        full = f"detector_model.{key}"
+        if full not in merged:
+            raise KeyError(f"concept weight {key} has no {full} in SAM 3's checkpoint")
         merged[full] = value.detach().to("cpu", merged[full].dtype).contiguous()
     return merged
 
@@ -218,39 +247,63 @@ def export(
     checkpoint: str | Path | None = None,
     mpp: float | None = None,
     size: int = 256,
-    prompt_vocabulary: list[str] | tuple[str, ...] = PROMPT_VOCABULARY,
+    prompt_vocabulary: list[str] | tuple[str, ...] | None = None,
     name: str | None = None,
     register: str | None = None,
     mlflow_db: str | Path | None = None,
+    concept_checkpoint: str | Path | None = None,
 ) -> Path:
     """Write the model folder for serving (patholamina's sam3 service) to ``out_dir``:
 
     - ``model.safetensors``: SAM 3 (``facebook/sam3`` at the checkpoint's revision) with the
-      fine-tuned tracker merged in (:func:`merge_tracker`), with SAM 3's ``config.json``,
+      fine-tuned tracker of ``checkpoint`` merged in (:func:`merge_tracker`) and the
+      fine-tuned concept model of ``concept_checkpoint`` (:func:`merge_concept`); a half
+      without its checkpoint stays base SAM 3. With SAM 3's ``config.json``,
       processor and tokenizer files and ``LICENSE``, so ``Sam3TrackerModel`` (clicks, boxes)
       and ``Sam3Model`` (text) both load the folder with ``from_pretrained``;
     - ``model_card.json``: task ``promptable_segmentation``, ``input.mpp`` (the training
       mpp, :func:`training_mpp`), ``input.tile_size`` and ``input.image_size``, and
       ``prompt_vocabulary`` (:func:`vocabulary`), the text prompts SAM 3 finds nuclei with on
-      H&E, each with synonyms and the class it suggests (``classes``).
+      H&E, each with synonyms and the class it suggests (``classes``). It defaults to the
+      concept checkpoint's ``phrases`` (type as class), else :data:`PROMPT_VOCABULARY`.
 
     With ``register``, also log the folder to MLflow and register it as a new version of
     that model, with the card at the version's artifact root, as patholamina's
     ``register_model.py`` does. Returns ``out_dir``."""
     from safetensors.torch import load_file, save_file
 
-    model, cfg, revision = _load(checkpoint)
-    mpp = training_mpp(cfg, mpp)
-    entries = vocabulary(prompt_vocabulary)
+    halves = []  # (model, merge), the tracker first
+    cfg, revision = {}, SAM3_REVISION
+    if checkpoint is not None or concept_checkpoint is None:
+        model, cfg, revision = _load(checkpoint)
+        mpp = training_mpp(cfg, mpp)
+        halves.append((model, merge_tracker))
+    if concept_checkpoint is not None:
+        concept, c_cfg, c_revision = _load(concept_checkpoint, ConceptSam)
+        c_mpp = training_mpp(c_cfg, mpp)
+        if halves and (c_mpp != mpp or c_revision != revision):
+            raise ValueError(
+                f"the tracker ({mpp} mpp, SAM 3 {revision}) and the concept model "
+                f"({c_mpp} mpp, SAM 3 {c_revision}) must share mpp and revision"
+            )
+        mpp, revision, cfg = c_mpp, c_revision, cfg or c_cfg
+        halves.append((concept, merge_concept))
+        if prompt_vocabulary is None:
+            phrases = c_cfg["task"]["phrases"]
+            prompt_vocabulary = [f"{p[0]}={','.join(p[1:])}:{k}" for k, p in phrases.items()]
+    entries = vocabulary(prompt_vocabulary or PROMPT_VOCABULARY)
     snapshot = _sam3_snapshot(revision)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     for file in snapshot.iterdir():
         if file.name != "model.safetensors":
             shutil.copyfile(file, out / file.name)
-    merged = merge_tracker(model.sam, load_file(snapshot / "model.safetensors"))
+    merged = load_file(snapshot / "model.safetensors")
+    for half, merge in halves:
+        merged = merge(half.sam, merged)
     save_file(merged, out / "model.safetensors", metadata={"format": "pt"})
-    run_id = experiment.checkpoint_run_id(checkpoint) if checkpoint else None
+    trained = checkpoint or concept_checkpoint
+    run_id = experiment.checkpoint_run_id(trained) if trained else None
     card = {
         "schema_version": 1,
         "name": name or register or cfg.get("name", "sam3"),
@@ -276,6 +329,14 @@ def export(
             "training_run_id": run_id,
             "base_model": f"{SAM3_REPO}@{revision}",
             "checkpoint": str(Path(checkpoint).resolve()) if checkpoint else None,
+            "concept_checkpoint": str(Path(concept_checkpoint).resolve())
+            if concept_checkpoint
+            else None,
+            "fine_tuned": [
+                half
+                for half, path in (("tracker", checkpoint), ("detector", concept_checkpoint))
+                if path
+            ],
         },
         "licence": "SAM License (facebook/sam3); a fine-tuned checkpoint adds its data's terms",
     }
@@ -444,7 +505,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out_dir", help="the model folder to write")
     parser.add_argument(
-        "--checkpoint", help="a pathosam.train checkpoint (default: zero-shot SAM 3)"
+        "--checkpoint", help="an interactive pathosam.train checkpoint (default: zero-shot SAM 3)"
+    )
+    parser.add_argument(
+        "--concept-checkpoint", help="a concept pathosam.train checkpoint (model folder only)"
     )
     parser.add_argument("--size", type=int, default=256, help="tile side in px (default: 256)")
     parser.add_argument(
@@ -456,7 +520,8 @@ def main(argv: list[str] | None = None) -> None:
         dest="prompts",
         help="a text prompt for the card's prompt_vocabulary, repeatable: "
         "phrase[=synonym,...][:class_id] "
-        f"(default: {' '.join(repr(p) for p in PROMPT_VOCABULARY)})",
+        "(default: the concept checkpoint's phrases, else "
+        f"{' '.join(repr(p) for p in PROMPT_VOCABULARY)})",
     )
     parser.add_argument("--name", help="the card's model name (default: --register, else run)")
     parser.add_argument("--register", help="also register the folder in MLflow under this name")
@@ -475,10 +540,11 @@ def main(argv: list[str] | None = None) -> None:
         args.checkpoint,
         args.mpp,
         args.size,
-        args.prompts or PROMPT_VOCABULARY,
+        args.prompts,
         args.name,
         args.register,
         args.mlflow_db,
+        args.concept_checkpoint,
     )
 
 

@@ -1,0 +1,68 @@
+# Fine-tune SAM 3's concept model on text prompts (what /detect and text prompts use):
+#   python -m pathotrain.pathosam.train concept.yaml
+#   python -m pathotrain.pathosam.export out/ --mpp 0.25 \
+#       --concept-checkpoint runs/pathosam-concept/checkpoints/best.ckpt
+# Needs access to the gated facebook/sam3 (SAM License): a model fine-tuned from it must be
+# distributed under that licence. Copy this file and set the paths under `data`.
+# Loss weights and shares are DETR defaults, untuned for SAM 3: tune them on val.
+
+name: pathosam-concept
+seed: 0
+output_dir: runs/pathosam-concept
+task_type: concept
+
+# model: {revision: 3c879f39826c281e95690f02c7821c4de09afae7}  # facebook/sam3, pinned
+
+# ConceptTask: one text prompt per tile per step; the ViT and text encoder stay frozen.
+task:
+  phrases:                  # type: phrases; the first is validated and goes on the card
+    0: [cell, nucleus, nuclei]          # 0: every nucleus, whatever its type
+    5: [neoplastic cell, tumour cell, tumor cell]
+  absent_share: 0.2         # share of prompts for a type the tile lacks
+  cls: 2.0                  # loss (and matching) weights
+  l1: 5.0
+  giou: 2.0
+  focal: 20.0
+  dice: 1.0
+  presence: 1.0
+  min_size: 10              # px; smaller nuclei are not targets
+  threshold: 0.5            # validation: score x presence to keep a detection
+  lr: 1.0e-4
+  weight_decay: 0.01
+  warmup_epochs: 0.5
+
+trainer:
+  max_epochs: 10
+  precision: bf16-mixed
+
+checkpoint:
+  monitor: val/text_f1      # F1 at mask IoU 0.5, first phrase of every type
+  mode: max
+
+augmentation:               # flips, 90 degree rotations, H&E RandAugment
+  n: 2
+  m: 5
+
+loader:
+  batch_size: 4             # tiles per step, one prompt each
+  num_workers: 8
+val_loader:
+  batch_size: 8
+
+data:
+  train:
+    images: /path/to/pannuke_split/train/images
+    instances: /path/to/pannuke_split/train/inst_masks
+    types: /path/to/pannuke_split/train/sem_masks
+    image_prefix: img_
+    instance_prefix: inst_
+    type_prefix: sem_
+    contours: true
+  val:
+    images: /path/to/pannuke_split/val/images
+    instances: /path/to/pannuke_split/val/inst_masks
+    types: /path/to/pannuke_split/val/sem_masks
+    image_prefix: img_
+    instance_prefix: inst_
+    type_prefix: sem_
+    contours: true

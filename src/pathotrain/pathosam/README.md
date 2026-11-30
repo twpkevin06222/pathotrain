@@ -87,6 +87,35 @@ its 32 GB.
 Anything distributed that is built on SAM 3, such as a fine-tuned checkpoint, falls under
 the SAM License. A model trained on PanNuke is also non-commercial.
 
+## Fine-tuning the concept model (text prompts)
+
+```bash
+cp src/pathotrain/pathosam/configs/concept.example.yaml concept.yaml   # set the paths
+python -m pathotrain.pathosam.train concept.yaml
+```
+
+`task_type: concept` fine-tunes `Sam3Model`, which text prompts and the sam3 service's
+`/detect` use. The ViT stays frozen, so the tracker still reads the features it was trained
+on and the two checkpoints merge into one folder. The text encoder is frozen too, because a
+few training phrases would wear down its open vocabulary. The rest trains: 41M parameters,
+including the vision neck, text projection, DETR encoder and decoder, and the presence and
+mask heads.
+
+- **Prompts:** `task.phrases` maps a nucleus type to its phrases. Type 0 means every
+  nucleus. Each tile gets one phrase per step. With probability `task.absent_share`, the
+  phrase names a type the tile lacks, which gives no targets, and only the presence head
+  learns from it.
+- **Loss (DETR-style):** queries are Hungarian-matched to the targets on score, box L1
+  and GIoU. The loss adds focal on every query's score (present prompts only), L1 and GIoU
+  on the matched boxes, focal and Dice on the matched masks, and BCE on presence. Only the
+  last decoder layer is supervised. The weights are DETR defaults, not tuned for SAM 3.
+- **Validation:** every tile is prompted with each type's first phrase. Detections scoring
+  at least `task.threshold` (score x presence) are matched to that type's nuclei at mask IoU
+  0.5. The task logs `val/text_f1`, `val/text_precision` and `val/text_recall`, plus
+  `val/text_f1_<type>`. `best.ckpt` is chosen on `val/text_f1`.
+
+At 4 tiles per step, one RTX 5090 uses about 10 GB at 0.34 s per step.
+
 ## Export for serving
 
 ```bash
@@ -111,7 +140,11 @@ This writes the model folder that patholamina's sam3 service loads:
 Tile folders record no resolution, so `--mpp` is required unless training tiled slides.
 `--register NAME` logs the folder to MLflow (`--mlflow-db`, default the config's) and
 registers it as a new version of NAME, with the card at the version's artifact root. Without
-`--checkpoint`, the export is zero-shot SAM 3.
+`--checkpoint`, the export is zero-shot SAM 3 (`--checkpoint` is the tracker's).
+`--concept-checkpoint` merges a fine-tuned concept model as well, and its `phrases` become
+the default `prompt_vocabulary`, with each type as its class id. Either checkpoint can be
+given alone; the half without one stays base SAM 3. The two must share mpp and SAM 3
+revision.
 
 ## ONNX export
 

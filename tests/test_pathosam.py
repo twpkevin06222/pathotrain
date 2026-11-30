@@ -327,7 +327,167 @@ def test_example_config_is_valid():
     for split in ("val", "test"):
         assert set(cfg["data"][split]) <= args
     assert len(cfg["class_names"]) == cfg["num_classes"]
-    train = load_config(configs / "interactive.example.yaml")
-    assert set(train["task"]) <= set(inspect.signature(InteractiveTask.__init__).parameters)
-    for split in ("train", "val"):
-        assert set(train["data"][split]) <= args
+    from pathotrain.pathosam.task import ConceptTask
+
+    for name, task in (("interactive", InteractiveTask), ("concept", ConceptTask)):
+        train = load_config(configs / f"{name}.example.yaml")
+        assert set(train["task"]) <= set(inspect.signature(task.__init__).parameters)
+        for split in ("train", "val"):
+            assert set(train["data"][split]) <= args
+
+
+def _tiny_concept(monkeypatch):
+    """ConceptSam on a tiny random Sam3Model (112 px input) with a fake tokenizer, offline."""
+    from transformers import AutoTokenizer, Sam3Config, Sam3Model, Sam3VisionConfig, Sam3ViTConfig
+
+    from pathotrain.pathosam.model import ConceptSam
+
+    vit = Sam3ViTConfig(
+        hidden_size=32,
+        num_hidden_layers=4,
+        num_attention_heads=4,
+        intermediate_size=64,
+        global_attn_indexes=[1, 3],
+        window_size=4,
+        image_size=112,
+        pretrain_image_size=56,
+    )
+    vision = Sam3VisionConfig(
+        backbone_config=vit, fpn_hidden_size=32, backbone_feature_sizes=[[32, 32], [16, 16], [8, 8]]
+    )
+    small = {"hidden_size": 32, "num_attention_heads": 4, "intermediate_size": 64}
+    config = Sam3Config(
+        vision_config=vision,
+        text_config={
+            "model_type": "clip_text_model",
+            "vocab_size": 100,
+            "hidden_size": 32,
+            "intermediate_size": 64,
+            "projection_dim": 32,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 4,
+            "max_position_embeddings": 32,
+            "bos_token_id": 98,
+            "eos_token_id": 99,
+        },
+        geometry_encoder_config={**small, "num_layers": 1},
+        detr_encoder_config={**small, "num_layers": 1},
+        detr_decoder_config={**small, "num_layers": 2, "num_queries": 10},
+        mask_decoder_config={"hidden_size": 32, "num_attention_heads": 4},
+    )
+
+    def build(*args, **kwargs):
+        torch.manual_seed(0)
+        return Sam3Model(config)
+
+    def tokenizer(texts, max_length, **kwargs):
+        ids = torch.tensor([[98, len(t) % 90 + 1, 99] + [0] * (max_length - 3) for t in texts])
+        return {"input_ids": ids, "attention_mask": (ids > 0).long()}
+
+    monkeypatch.setattr(Sam3Model, "from_pretrained", build)
+    monkeypatch.setattr(AutoTokenizer, "from_pretrained", lambda *a, **k: tokenizer)
+    return ConceptSam()
+
+
+def _typed_batch():
+    images, target = _batch()
+    target["type"] = torch.where(target["inst"] == 5, 2, (target["inst"] > 0).long())
+    return images, target
+
+
+@pytest.mark.parametrize("absent_share", [0.0, 1.0])  # present types, or absent ones
+def test_concept_step_trains_the_detector_not_the_vit_or_text_encoder(monkeypatch, absent_share):
+    from pathotrain.pathosam.task import ConceptTask
+
+    phrases = {0: ["cell"], 2: ["lymphocyte"], 3: ["fibroblast"]}  # type 3 is in no tile
+    task = ConceptTask(_tiny_concept(monkeypatch), phrases, absent_share=absent_share)
+    loss, logs = task.training_step(_typed_batch())
+    assert torch.isfinite(loss) and set(logs) == {"loss", *task.weights}
+    if absent_share == 1.0:  # every tile lacks type 3: presence alone trains
+        assert logs["cls"] == 0 and logs["focal"] == 0 and logs["presence"] > 0
+    else:
+        assert logs["giou"] > 0 and logs["dice"] > 0
+    loss.backward()
+    sam = task.model.sam
+    assert all(p.grad is None for p in sam.vision_encoder.backbone.parameters())
+    assert all(p.grad is None for p in sam.text_encoder.parameters())
+    assert any(p.grad is not None for p in sam.detr_decoder.parameters())
+
+
+def test_concept_validation_and_checkpoint_round_trip(monkeypatch, tmp_path):
+    from mlflow.utils.validation import _validate_metric_name
+
+    from pathotrain.engine import trainable_state
+    from pathotrain.pathosam.model import ConceptSam
+    from pathotrain.pathosam.task import ConceptTask
+    from pathotrain.pathosam.train import load_model
+
+    task = ConceptTask(_tiny_concept(monkeypatch), {0: ["cell"], 2: ["lymphocyte"]}, threshold=0)
+    with torch.no_grad():
+        task.validation_step(_typed_batch())
+    metrics = task.compute_metrics()
+    assert {"val/text_f1", "val/text_precision", "val/text_f1_0", "val/text_f1_2"} == set(
+        metrics
+    ) - {"val/text_recall"}
+    for name in metrics:
+        _validate_metric_name(name)
+    state = trainable_state(task.model)
+    assert not any(
+        k.startswith(("sam.text_encoder.", "sam.vision_encoder.backbone.")) for k in state
+    )
+    torch.save({"model": state, "config": {"task_type": "concept"}}, tmp_path / "c.ckpt")
+    loaded, _ = load_model(tmp_path / "c.ckpt")
+    assert isinstance(loaded, ConceptSam)
+
+
+def test_match_counts_one_to_one_at_iou_half():
+    from pathotrain.pathosam.task import _match
+
+    a, b = _square(0, 10, 0, 10), _square(20, 30, 20, 30)
+    half = _square(0, 10, 0, 4)  # IoU 0.4 with a: a false positive
+    assert _match(np.stack([a, b]), np.stack([a, a, half])).tolist() == [1, 2, 1]
+    assert _match(None, np.stack([a])).tolist() == [0, 1, 0]
+    assert _match(np.stack([a]), np.zeros((0, 32, 32), bool)).tolist() == [0, 0, 1]
+
+
+def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch, tmp_path):
+    import json
+
+    from safetensors.torch import load_file, save_file
+
+    from pathotrain.engine import trainable_state
+    from pathotrain.pathosam import export as pathosam_export
+
+    model = _tiny_concept(monkeypatch)
+    state = trainable_state(model)
+    for v in state.values():
+        if v.is_floating_point():
+            v.add_(1.0)
+    phrases = {0: ["cell", "nucleus"], 5: ["neoplastic cell"]}
+    cfg = {"task_type": "concept", "task": {"phrases": phrases}}
+    torch.save({"model": state, "config": cfg}, tmp_path / "c.ckpt")
+    snapshot = tmp_path / "sam3"
+    snapshot.mkdir()
+    sam = model.sam.state_dict()
+    base = {f"detector_model.{k}": torch.zeros_like(v) for k, v in sam.items()}
+    base["tracker_model.w"] = torch.ones(2)
+    save_file(base, snapshot / "model.safetensors")
+    monkeypatch.setattr(pathosam_export, "_sam3_snapshot", lambda revision: snapshot)
+
+    out = pathosam_export.export(tmp_path / "out", mpp=0.25, concept_checkpoint=tmp_path / "c.ckpt")
+    merged = load_file(out / "model.safetensors")
+    assert torch.equal(merged["tracker_model.w"], torch.ones(2))  # the tracker stays base
+    key = next(k for k in state if k.startswith("sam.detr_decoder.") and k.endswith("weight"))
+    assert torch.equal(merged[f"detector_model.{key.removeprefix('sam.')}"], state[key])
+    vit = next(k for k in base if ".vision_encoder.backbone." in k)
+    assert torch.equal(merged[vit], base[vit])  # the frozen ViT is not written
+    card = json.loads((out / "model_card.json").read_text())
+    assert card["prompt_vocabulary"] == [
+        {"phrase": "cell", "synonyms": ["nucleus"], "class_id": 0},
+        {"phrase": "neoplastic cell", "synonyms": [], "class_id": 5},
+    ]
+    assert card["provenance"]["fine_tuned"] == ["detector"]
+    with pytest.raises(KeyError, match="no detector_model"):
+        pathosam_export.merge_concept(model.sam, {})
+    with pytest.raises(TypeError, match="ConceptSam"):
+        pathosam_export.export(tmp_path / "x", mpp=0.25, checkpoint=tmp_path / "c.ckpt")
