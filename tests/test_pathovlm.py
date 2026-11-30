@@ -1,4 +1,5 @@
 import pickle
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -117,3 +118,45 @@ def test_scores_parse_yes_no_and_normalise_open_answers():
         "closed_acc",
         "closed_parsed",
     }
+
+
+def test_export_writes_the_card_patholamina_reads_and_registers_it(monkeypatch, tmp_path):
+    import json
+
+    from mlflow import MlflowClient
+    from mlflow.artifacts import load_text
+
+    from pathotrain.engine.logger import sqlite_store
+    from pathotrain.pathovlm import export as pathovlm_export
+
+    class Saves:
+        def save_pretrained(self, out):
+            Path(out).mkdir(parents=True, exist_ok=True)
+            (Path(out) / "config.json").write_text("{}")
+
+    provenance = {
+        "model": "qwen3-vl-2b",
+        "base": "Qwen/Qwen3-VL-2B-Instruct@abc",
+        "adaptation": {"type": "lora", "rank": 16},
+        "prompt": {"system": None, "instruction": "Answer briefly."},
+        "git_commit": "deadbeef",
+    }
+    monkeypatch.setattr(
+        pathovlm_export, "load_finetuned", lambda checkpoint: (Saves(), Saves(), provenance)
+    )
+    with pytest.raises(ValueError, match="mpp"):
+        pathovlm_export.export(tmp_path / "ckpt", tmp_path / "bad", mpp=0)
+    assert not (tmp_path / "bad").exists()  # nothing written before the check
+    db = tmp_path / "mlflow.db"
+    out = pathovlm_export.export(
+        tmp_path / "ckpt", tmp_path / "out", mpp=0.5, register="pathovlm", mlflow_db=db
+    )
+    card = json.loads((out / "model_card.json").read_text())
+    assert card["name"] == "pathovlm" and card["task"] == "visual_question_answering"
+    assert card["input"] == {"mpp": 0.5} and card["prompt"] == provenance["prompt"]
+    assert card["provenance"]["base_model"] == "Qwen/Qwen3-VL-2B-Instruct@abc"
+    assert (out / "pathotrain.json").is_file()
+
+    client = MlflowClient(sqlite_store(db)["tracking_uri"])
+    uri = client.get_model_version_download_uri("pathovlm", "1")
+    assert json.loads(load_text(f"{uri}/model_card.json")) == card

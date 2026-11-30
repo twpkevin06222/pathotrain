@@ -455,13 +455,25 @@ with the highest `val/closed_acc`, "end" the last one.
 ## Export
 
 ```bash
-python -m pathotrain.pathovlm.export runs/<name>/checkpoint-7371 exported/<name>
+python -m pathotrain.pathovlm.export runs/<name>/checkpoint-7371 exported/<name> --mpp 0.5
 ```
 
-Writes the base model with the adapter merged into its weights (bf16
-`model*.safetensors`, `config.json`), the processor with the image settings it
-was trained with, and `pathotrain.json` (the checkpoint's provenance: base model
-and revision, image settings, LoRA settings, prompt, git commit). Loading it
+Writes:
+- the base model with the adapter merged into its weights (bf16
+  `model*.safetensors`, `config.json`);
+- the processor with the image settings it was trained with;
+- `pathotrain.json`, the checkpoint's provenance: base model and revision, image
+  settings, LoRA settings, prompt and git commit;
+- `model_card.json`, the card patholamina's VLM reads. It holds the task
+  `visual_question_answering`, `input.mpp` and `prompt` (`system`, `instruction`), the
+  chat the model was trained with.
+
+`--mpp` is required: it's the resolution patholamina reads slide crops at, and nothing in
+VQA training records one. `--register NAME` (with `--mlflow-db FILE`, else
+`MLFLOW_TRACKING_URI`) also logs the folder to MLflow and registers it, with the card at the
+version's artifact root.
+
+Loading it
 needs transformers alone, no peft or pathotrain:
 
 ```python

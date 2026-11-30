@@ -55,13 +55,10 @@ from typing import Any
 
 import numpy as np
 import torch
-from loguru import logger
 from torch import Tensor, nn
 
 from patchology import TilingConfig
 from pathotrain import experiment
-from pathotrain.engine import MLflowLogger
-from pathotrain.engine.logger import sqlite_store
 from pathotrain.pathofm.sam3 import SAM3_REPO, SAM3_REVISION, cache_rope
 from pathotrain.pathosam.model import PAD, ConceptSam, InteractiveSam, to_tile
 
@@ -342,32 +339,10 @@ def export(
     }
     (out / experiment.CARD_FILE).write_text(json.dumps(card, indent=2) + "\n")
     if register is not None:
-        _register(out, register, cfg, mlflow_db)
+        experiment.register_folder(
+            out, register, cfg.get("name", "pathosam"), mlflow_db or cfg.get("mlflow_db")
+        )
     return out
-
-
-def _register(folder: Path, name: str, cfg: dict, mlflow_db: str | Path | None) -> str:
-    """Log ``folder`` as the ``model`` artifacts of an ``export`` run and register them as a
-    new version of ``name``; returns the version. The store is ``mlflow_db`` (default the
-    config's), else ``MLFLOW_TRACKING_URI``."""
-    from mlflow import MlflowClient
-
-    mlflow_db = mlflow_db or cfg.get("mlflow_db")
-    run = MLflowLogger(
-        cfg.get("name", "pathosam"), "export", **(sqlite_store(mlflow_db) if mlflow_db else {})
-    )
-    run.log_hyperparams({"folder": str(folder.resolve())})  # starts the run
-    run_id = run.run_id
-    client = MlflowClient()  # the tracking URI the run set
-    client.log_artifacts(run_id, str(folder), artifact_path="model")
-    if not client.search_registered_models(filter_string=f"name = '{name}'"):
-        client.create_registered_model(name)
-    # Plain run artifacts, not a logged MLflow model: MLflow 3 registers them this way.
-    uri = f"{client.get_run(run_id).info.artifact_uri}/model"
-    version = client.create_model_version(name, uri, run_id=run_id).version
-    run.finalize("success")
-    logger.info(f"registered {folder} as {name} version {version}")
-    return str(version)
 
 
 def export_onnx(

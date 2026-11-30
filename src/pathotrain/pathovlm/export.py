@@ -1,12 +1,19 @@
 """Export a LoRA checkpoint written by :mod:`pathotrain.pathovlm.train` as a plain
 Hugging Face model::
 
-    python -m pathotrain.pathovlm.export runs/vqa01/checkpoint-7371 exported/vqa01
+    python -m pathotrain.pathovlm.export runs/vqa01/checkpoint-7371 exported/vqa01 --mpp 0.5
+    python -m pathotrain.pathovlm.export runs/vqa01/checkpoint-7371 exported/vqa01 --mpp 0.5 \\
+        --register pathovlm --mlflow-db mlflow.db
 
 Writes the base model with the adapter merged into its weights (bf16,
 ``model*.safetensors``, ``config.json``), the processor with the image settings
-it was trained with, and ``pathotrain.json``: the checkpoint's provenance (base
-model and revision, image settings, LoRA settings, prompt, git commit). Load it
+it was trained with, ``pathotrain.json`` (the checkpoint's provenance: base
+model and revision, image settings, LoRA settings, prompt, git commit), and
+``model_card.json`` for patholamina's VLM (served by vLLM): task
+``visual_question_answering``, ``input.mpp`` (the resolution slide crops are read at,
+``--mpp``: nothing in VQA training records one) and ``prompt`` (``system``,
+``instruction``), the chat the model was trained with. ``--register NAME`` also logs the
+folder to MLflow and registers it, with the card at the version's artifact root. Load it
 anywhere with transformers alone, no peft, and ask as in training (the
 instruction from ``pathotrain.json`` after the question)::
 
@@ -26,6 +33,7 @@ from peft import PeftModel
 from torch import nn
 from transformers import ProcessorMixin
 
+from pathotrain import experiment
 from pathotrain.pathovlm.models import load_vlm
 
 
@@ -43,14 +51,56 @@ def load_finetuned(checkpoint: str | Path) -> tuple[nn.Module, ProcessorMixin, d
     return model.eval(), processor, provenance
 
 
-def export(checkpoint: str | Path, out_dir: str | Path) -> Path:
-    """Write ``checkpoint`` merged into its base to the folder ``out_dir``; return it."""
+def model_card(provenance: dict, checkpoint: str | Path, mpp: float, name: str) -> dict:
+    """patholamina's VLM card: the crop resolution ``mpp`` and the training prompt.
+
+    Raises:
+        ValueError: ``mpp`` is not positive.
+    """
+    if not mpp > 0:
+        raise ValueError(f"mpp must be positive, got {mpp}")
+    return {
+        "schema_version": 1,
+        "name": name,
+        "version": "1",
+        "task": "visual_question_answering",
+        "framework": "transformers",
+        "input": {"mpp": mpp},
+        "prompt": provenance["prompt"],
+        "provenance": {
+            "base_model": provenance.get("base"),
+            "adaptation": (provenance.get("adaptation") or {}).get("type"),
+            "checkpoint": str(Path(checkpoint).resolve()),
+            "git_commit": provenance.get("git_commit"),
+        },
+    }
+
+
+def export(
+    checkpoint: str | Path,
+    out_dir: str | Path,
+    mpp: float,
+    name: str | None = None,
+    register: str | None = None,
+    mlflow_db: str | Path | None = None,
+) -> Path:
+    """Write ``checkpoint`` merged into its base, with ``model_card.json``
+    (:func:`model_card`, named ``name``, else ``register``, else ``pathovlm``), to the
+    folder ``out_dir``; return it. With ``register``, also
+    register the folder in MLflow under that name (``mlflow_db``, else
+    ``MLFLOW_TRACKING_URI``)."""
     model, processor, provenance = load_finetuned(checkpoint)
+    card = model_card(
+        provenance, checkpoint, mpp, name or register or "pathovlm"
+    )  # fail before writing
     out = Path(out_dir)
     model.save_pretrained(out)
     processor.save_pretrained(out)
     record = {"provenance": provenance, "checkpoint": str(Path(checkpoint).resolve())}
     (out / "pathotrain.json").write_text(json.dumps(record, indent=2) + "\n")
+    (out / experiment.CARD_FILE).write_text(json.dumps(card, indent=2) + "\n")
+    if register is not None:
+        experiment.register_folder(out, register, "pathovlm", mlflow_db)
     return out
 
 
@@ -58,8 +108,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("checkpoint", help="checkpoint-N folder written by pathovlm.train")
     parser.add_argument("output", help="the folder to write the model to")
+    parser.add_argument(
+        "--mpp", type=float, required=True, help="resolution slide crops are read at (µm/px)"
+    )
+    parser.add_argument("--name", help="the card's model name (default: --register, else pathovlm)")
+    parser.add_argument("--register", help="also register the folder in MLflow under this name")
+    parser.add_argument("--mlflow-db", help="MLflow SQLite file (default: MLFLOW_TRACKING_URI)")
     args = parser.parse_args(argv)
-    print(export(args.checkpoint, args.output))
+    print(export(args.checkpoint, args.output, args.mpp, args.name, args.register, args.mlflow_db))
 
 
 if __name__ == "__main__":

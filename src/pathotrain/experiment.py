@@ -233,6 +233,30 @@ def register_onnx(
     return version
 
 
+def register_folder(
+    folder: Path, name: str, experiment: str, mlflow_db: str | Path | None = None
+) -> str:
+    """Log ``folder`` as the ``model`` artifacts of an ``export`` run of ``experiment`` and
+    register them as a new version of ``name``; returns the version. The store is
+    ``mlflow_db`` (an SQLite file), else ``MLFLOW_TRACKING_URI``. The layout (artifacts under
+    ``model/``, ``model_card.json`` at its root) is what patholamina's registry reads."""
+    from mlflow import MlflowClient
+
+    run = MLflowLogger(experiment, "export", **(sqlite_store(mlflow_db) if mlflow_db else {}))
+    run.log_hyperparams({"folder": str(Path(folder).resolve())})  # starts the run
+    run_id = run.run_id
+    client = MlflowClient()  # the tracking URI the run set
+    client.log_artifacts(run_id, str(folder), artifact_path="model")
+    if not client.search_registered_models(filter_string=f"name = '{name}'"):
+        client.create_registered_model(name)
+    # Plain run artifacts, not a logged MLflow model: MLflow 3 registers them this way.
+    uri = f"{client.get_run(run_id).info.artifact_uri}/model"
+    version = client.create_model_version(name, uri, run_id=run_id).version
+    run.finalize("success")
+    logger.info(f"registered {folder} as {name} version {version}")
+    return str(version)
+
+
 def _loader_kwargs(cfg: dict, defaults: dict, val: bool = False) -> dict:
     """DataLoader keyword arguments: pathotrain's defaults, then ``defaults``, then
     the config's ``loader`` section, then for validation and eval (``val``) its
