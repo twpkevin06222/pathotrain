@@ -5,8 +5,10 @@
     python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only tracker \
         --checkpoint runs/interactive/checkpoints/best.ckpt   # a fine-tuned model
     python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only tracker --onnx out/
+    python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only text \
+        --checkpoint runs/concept/checkpoints/best.ckpt     # a fine-tuned concept model
 
-Start from ``configs/zeroshot.example.yaml`` beside this module. Two evaluations, both
+Start from ``configs/zeroshot.example.yaml`` beside this module. Three evaluations, all
 with prompts simulated from the ground truth (``data[split]``, an
 ``InstanceTileFolderDataset``); SAM 3 (``facebook/sam3``) is gated, SAM License:
 
@@ -28,6 +30,15 @@ with prompts simulated from the ground truth (``data[split]``, an
   threshold in ``thresholds``. The example nucleus is itself counted, as an annotator's box
   would be. With ``exemplar.prompts`` (a text per type, as ``pathotrain.cellseg.prompted``'s),
   each example box goes with its type's text, and the metrics are keyed ``exemplar_text``.
+
+- ``text`` (with a ``text`` section in the config), SAM 3's concept model given text
+  prompts alone, scored exactly as :mod:`pathotrain.cellseg.prompted` scores them (its
+  ``prompts``, ``thresholds``, ``mask_threshold`` and ``batch_size``, read from ``text``):
+  ``bpq``, ``mpq``, ``pq_<type>``, ``dq``, ``sq`` and ``nuclei_per_tile`` per threshold.
+
+``--checkpoint`` takes a model fine-tuned by :mod:`pathotrain.pathosam.train`: a point and
+box model replaces the ``tracker``'s, a concept model (``task_type: concept``) the one
+``exemplar`` and ``text`` use. The other evaluations stay zero-shot.
 
 The tile is encoded once and reused for every prompt. Metrics print as JSON keyed
 ``<split>/<evaluation>/<metric>``. Fine-tuning validates with the same ``tracker`` code.
@@ -51,7 +62,7 @@ from pathotrain.dataloader import InstanceTileFolderDataset
 from pathotrain.dataloader.augmentation import eval_transform
 from pathotrain.engine import load_config
 from pathotrain.pathofm.sam3 import SAM3_REPO, SAM3_REVISION
-from pathotrain.pathosam.model import PAD, InteractiveSam, to_tile
+from pathotrain.pathosam.model import PAD, ConceptSam, InteractiveSam, to_tile
 from pathotrain.pathosam.prompts import box, center_click, corrective_click
 
 SAM_MEAN = SAM_STD = (0.5, 0.5, 0.5)  # SAM 3's processor normalisation
@@ -188,14 +199,14 @@ def nuclei(inst: np.ndarray, min_size: int) -> list[int]:
 
 class Exemplar:
     """``Sam3Model`` prompted with example boxes, alone or with text: all objects like the
-    example (and the text)."""
+    example (and the text). ``model`` replaces the pinned ``Sam3Model``."""
 
-    def __init__(self, device: str, revision: str = SAM3_REVISION) -> None:
+    def __init__(self, device: str, model=None, revision: str = SAM3_REVISION) -> None:
         from transformers import Sam3Model, Sam3Processor
 
         self.device = device
         self.processor = Sam3Processor.from_pretrained(SAM3_REPO, revision=revision)
-        self.model = Sam3Model.from_pretrained(SAM3_REPO, revision=revision)
+        self.model = model or Sam3Model.from_pretrained(SAM3_REPO, revision=revision)
         self.model.to(device).eval()
 
     @torch.no_grad()
@@ -245,10 +256,20 @@ def evaluate(
     checkpoint: str | Path | None = None,
     onnx: str | Path | None = None,
 ) -> dict[str, float]:
-    """Run the evaluations of ``cfg`` (``only`` one of them) on ``data[split]``. The tracker
-    is the fine-tuned model of ``checkpoint``, or the ONNX export in folder ``onnx``
-    (:mod:`pathotrain.pathosam.export`), else zero-shot SAM 3."""
+    """Run the evaluations of ``cfg`` (``only`` one of them; ``text`` only with a ``text``
+    section) on ``data[split]``. ``checkpoint`` (:mod:`pathotrain.pathosam.train`) replaces
+    the tracker if it is a point and box model, the concept model of ``exemplar`` and
+    ``text`` if it is a concept one; ``onnx``, a folder of
+    :mod:`pathotrain.pathosam.export`, replaces the tracker. Otherwise SAM 3 zero-shot.
+
+    Raises:
+        ValueError: ``checkpoint`` fits none of the evaluations run, or ``only`` is
+            ``text`` and the config has no ``text`` section.
+    """
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    run_text = only == "text" or (only is None and "text" in cfg)
+    if run_text and "text" not in cfg:
+        raise ValueError("--only text needs a text section in the config")
     transform = eval_transform(mean=SAM_MEAN, std=SAM_STD)
     dataset = InstanceTileFolderDataset(transform=transform, **cfg["data"][split])
     limit = min(len(dataset), cfg.get("limit") or len(dataset))
@@ -256,23 +277,34 @@ def evaluate(
     min_size = cfg.get("min_size", 10)
     run_tracker = only in (None, "tracker")
     run_exemplar = only in (None, "exemplar")
+    interactive = concept = None
+    if checkpoint is not None:
+        from pathotrain.pathosam.train import load_model
+
+        model = load_model(checkpoint)[0]
+        if isinstance(model, ConceptSam):
+            concept = model.sam
+            if not (run_exemplar or run_text):
+                raise ValueError(f"{checkpoint} is a concept model: score it with exemplar or text")
+        else:
+            interactive = model
+            if not run_tracker:
+                raise ValueError(f"{checkpoint} is a point and box model: score it with tracker")
     if run_tracker:
         t_cfg = cfg.get("tracker", {})
         if onnx is not None:
             from pathotrain.pathosam.export import OnnxTracker
 
             tracker = OnnxTracker(onnx)
-        elif checkpoint is not None:
-            from pathotrain.pathosam.train import load_model
-
-            tracker = Tracker(load_model(checkpoint)[0].to(device).eval())
+        elif interactive is not None:
+            tracker = Tracker(interactive.to(device).eval())
         else:
             tracker = Tracker(InteractiveSam().to(device).eval())
         jitters = t_cfg.get("box_jitter", [0.0, 0.05, 0.1])
         clicks = ClickMetrics(jitters, t_cfg.get("max_clicks", 20))
     if run_exemplar:
         e_cfg = cfg.get("exemplar", {})
-        exemplar = Exemplar(device)
+        exemplar = Exemplar(device, concept)
         texts = {int(k): v for k, v in (e_cfg.get("prompts") or {}).items()}
         e_name = "exemplar_text" if texts else "exemplar"
         thresholds = sorted(e_cfg.get("thresholds", [0.5]))
@@ -320,6 +352,13 @@ def evaluate(
             }
             per_type = zip(names[1:], r["pq"][1:], strict=True)
             metrics |= {f"{split}/{e_name}/pq_{n}@{t}": v.item() for n, v in per_type}
+        del exemplar  # frees a zero-shot copy before text loads its own
+    if run_text:
+        from pathotrain.cellseg import prompted
+
+        prompter = prompted.Sam3Prompter(device, model=concept)
+        text = prompted.evaluate({**cfg, **cfg["text"]}, split, prompter)
+        metrics |= {f"{split}/text/{k.removeprefix(f'{split}/')}": v for k, v in text.items()}
     return metrics
 
 
@@ -327,8 +366,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("config", help="zeroshot.yaml")
     parser.add_argument("--split", default="val", help="data split to score (default: val)")
-    parser.add_argument("--only", choices=["tracker", "exemplar"], help="run one evaluation")
-    parser.add_argument("--checkpoint", help="score this fine-tuned tracker (pathosam.train)")
+    parser.add_argument(
+        "--only", choices=["tracker", "exemplar", "text"], help="run one evaluation"
+    )
+    parser.add_argument(
+        "--checkpoint", help="score this fine-tuned model (pathosam.train): tracker or concept"
+    )
     parser.add_argument("--onnx", help="score this exported tracker folder (pathosam.export)")
     parser.add_argument("--out", help="also write the metrics to this JSON file")
     args = parser.parse_args(argv)
