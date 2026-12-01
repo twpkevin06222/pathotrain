@@ -19,9 +19,10 @@ task:
     0: [cell, nucleus, nuclei]          # 0: every nucleus, whatever its type
     5: [neoplastic cell, tumour cell, tumor cell]
   absent_share: 0.2         # share of prompts for a type the tile lacks
+  # type_weights: {0: 3}    # draw a type in proportion to these (default 1 each)
   cls: 2.0                  # loss (and matching) weights
-  cls_alpha: 0.25           # score focal loss; 0.25 lowers scores (best threshold 0.4)
-  cls_gamma: 2.0            # cls_alpha -1, cls_gamma 0 is plain BCE
+  cls_alpha: -1             # score loss: -1 and 0 is BCE, calibrated at threshold 0.5;
+  cls_gamma: 0              # focal alpha 0.25 lowered scores (best threshold 0.4)
   l1: 5.0
   giou: 2.0
   focal: 20.0

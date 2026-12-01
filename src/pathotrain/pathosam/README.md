@@ -117,7 +117,7 @@ mask heads.
   phrase names a type the tile lacks, which gives no targets, and only the presence head
   learns from it.
 - **Loss (DETR-style):** queries are Hungarian-matched to the targets on score, box L1
-  and GIoU. The loss adds focal on every query's score (present prompts only), L1 and GIoU
+  and GIoU. The loss adds BCE on every query's score (present prompts only), L1 and GIoU
   on the matched boxes, focal and Dice on the matched masks, and BCE on presence. Only the
   last decoder layer is supervised. The weights are DETR defaults, not tuned for SAM 3.
 - **Validation:** every tile is prompted with each type's first phrase. Detections scoring

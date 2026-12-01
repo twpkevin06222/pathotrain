@@ -207,13 +207,14 @@ class ConceptTask(Task):
     means every nucleus, whatever its type (``{0: ["cell"]}``). Each step prompts every
     tile with one phrase: with probability ``absent_share`` of a type the tile lacks
     (no targets), else of a type it has (every nucleus of that type, of at least
-    ``min_size`` px, is a target).
+    ``min_size`` px, is a target). The type is drawn from those in proportion to
+    ``type_weights`` (default 1 each), so a common phrase or a rare type is prompted more.
 
     The queries are matched to the targets (Hungarian, on ``cls`` times the negative
     score, ``l1`` times the boxes' L1 distance and ``giou`` times their negative GIoU),
-    and the loss is: ``cls`` times focal loss (``cls_alpha``, ``cls_gamma``) on every
-    query's score (matched 1, else 0; present prompts only, since the presence head answers absence), ``l1`` and ``giou``
-    on the matched boxes, ``focal`` and ``dice`` on the matched masks at tile size, and
+    and the loss is: ``cls`` times BCE on every query's score (matched 1, else 0; present
+    prompts only, since the presence head answers absence; focal with ``cls_gamma`` > 0,
+    weighted by ``cls_alpha`` unless -1), ``l1`` and ``giou`` on the matched boxes, ``focal`` and ``dice`` on the matched masks at tile size, and
     ``presence`` times BCE on the presence logit. Box losses and the score loss are summed
     over the targets and divided by their number, as DETR; the mask losses are averaged.
     Only the last decoder layer is supervised (``Sam3Model`` returns no other).
@@ -231,9 +232,10 @@ class ConceptTask(Task):
         model: ConceptSam,
         phrases: dict[int, list[str]],
         absent_share: float = 0.2,
+        type_weights: dict[int, float] | None = None,
         cls: float = 2.0,
-        cls_alpha: float = 0.25,  # -1 weighs positives and negatives equally
-        cls_gamma: float = 2.0,  # 0 with cls_alpha -1 is plain BCE
+        cls_alpha: float = -1,  # DETR's 0.25 lowered scores: best threshold 0.4, not 0.5
+        cls_gamma: float = 0.0,  # BCE; focal (2) without alpha scored below BCE on PQ
         l1: float = 5.0,
         giou: float = 2.0,
         focal: float = 20.0,
@@ -249,6 +251,11 @@ class ConceptTask(Task):
         self.phrases = {int(k): list(v) for k, v in phrases.items()}
         if not self.phrases or not all(self.phrases.values()):
             raise ValueError(f"phrases needs at least one phrase per type, got {phrases}")
+        self.type_weights = {k: float((type_weights or {}).get(k, 1.0)) for k in self.phrases}
+        if unknown := set(type_weights or {}) - set(self.phrases):
+            raise ValueError(f"type_weights names types without phrases: {sorted(unknown)}")
+        if any(w <= 0 for w in self.type_weights.values()):
+            raise ValueError(f"type_weights must be positive, got {type_weights}")
         self.model = model
         self.absent_share, self.min_size, self.threshold = absent_share, min_size, threshold
         self.cls_alpha, self.cls_gamma = cls_alpha, cls_gamma
@@ -277,7 +284,8 @@ class ConceptTask(Task):
         pool = (
             absent if absent and (not present or np.random.rand() < self.absent_share) else present
         )
-        k = pool[np.random.randint(len(pool))]
+        p = np.array([self.type_weights[k] for k in pool])
+        k = pool[np.random.choice(len(pool), p=p / p.sum())]
         return self.phrases[k][np.random.randint(len(self.phrases[k]))], targets[k]
 
     def training_step(self, batch) -> tuple[Tensor, dict[str, Tensor]]:
