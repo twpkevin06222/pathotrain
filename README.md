@@ -11,8 +11,9 @@ Training on whole slide images (WSI), built on
 [patchology](https://github.com/twpkevin06222/patchology) for tiling.
 
 pathotrain turns whole slides and their annotations into tiles and trains
-models on them: tissue segmentation, cell detection, virtual staining,
-self-supervised pretraining of pathology foundation models, image-text models
+models on them: tissue segmentation, tile classification, cell detection, nucleus
+segmentation and typing, interactive and text-prompted segmentation with SAM 3, virtual
+staining, self-supervised pretraining of pathology foundation models, image-text models
 for zero-shot classification and retrieval, and vision-language models for
 pathology VQA. Every task runs from one YAML config on a shared trainer
 (Lightning Fabric: one or more GPUs, mixed precision, checkpoints, early
@@ -74,7 +75,8 @@ access on its Hugging Face page and log in with `hf auth login`.
 Slides and their annotations are tiled by patchology, loaded and augmented by
 `pathotrain.dataloader`, and trained by a task module on the shared engine.
 Trained models are saved as checkpoints and exported to ONNX (or safetensors
-for VLMs) for inference.
+for VLMs) for inference; whole-slide inference is
+[pathoinfer](https://github.com/twpkevin06222/pathoinfer)'s job (below).
 
 ### Train, evaluate, export
 
@@ -85,7 +87,7 @@ and train:
 cp src/pathotrain/segmentation/config.example.yaml my_run.yaml   # edit data paths
 python -m pathotrain.segmentation.train my_run.yaml
 python -m pathotrain.segmentation.eval runs/<name>/checkpoints/best.ckpt
-python -m pathotrain.segmentation.export runs/<name>/checkpoints/best.ckpt model.onnx
+python -m pathotrain.segmentation.export runs/<name>/checkpoints/best.ckpt models/seg01/model.onnx
 ```
 
 Every run writes to its `output_dir`:
@@ -119,6 +121,34 @@ Every run also logs its resource use under `system/`:
 
 The other modules follow the same pattern (`python -m pathotrain.<module>.train
 config.yaml`); see each module's README for its data layout and options.
+
+### Run a model on whole slides with pathoinfer
+
+These exports write a **pathoinfer model folder**: the ONNX file plus `model_card.json`,
+the ModelCard that tells pathoinfer the tile size, resolution, normalisation, classes and
+outputs. Export each into its own empty folder.
+
+| Export | pathoinfer task | Slide-level result |
+|---|---|---|
+| `segmentation.export` | `segmentation` | one polygon per region |
+| `pathocls.export` | `classification` | one object per tile with class probabilities, heatmaps, threshold regions |
+| `detection.export` | `detection` | one object per detection |
+| `cellseg.export` (instance models) | `instance` | one polygon per nucleus with its type |
+
+```bash
+python -m pathotrain.pathocls.export runs/cls01/checkpoints/best.ckpt models/cls01/model.onnx \
+    --mpp 0.5 --icc
+pathoinfer card validate models/cls01     # the card is valid and matches the graph
+pathoinfer run my_run.yaml                # task: classification, model: models/cls01
+```
+
+pathotrain and pathoinfer never import each other; the model folder is the only link,
+and pathoinfer owns the card's schema. Models trained on tile folders need `--mpp` and
+`--icc`/`--no-icc` at export, as nothing else records them. `pathocls` exports
+`recommended_overlap: 0`: set `tiling.overlap` in the pathoinfer run config (e.g. 0.25)
+so neighbouring tiles are averaged into a smoother heatmap. `pathosam` and `pathovlm`
+exports write folders for promptable segmentation and VQA, which pathoinfer does not run
+on whole slides yet.
 
 ## Trainable modules
 
