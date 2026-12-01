@@ -211,8 +211,8 @@ class ConceptTask(Task):
 
     The queries are matched to the targets (Hungarian, on ``cls`` times the negative
     score, ``l1`` times the boxes' L1 distance and ``giou`` times their negative GIoU),
-    and the loss is: ``cls`` times focal loss on every query's score (matched 1, else 0;
-    present prompts only, since the presence head answers absence), ``l1`` and ``giou``
+    and the loss is: ``cls`` times focal loss (``cls_alpha``, ``cls_gamma``) on every
+    query's score (matched 1, else 0; present prompts only, since the presence head answers absence), ``l1`` and ``giou``
     on the matched boxes, ``focal`` and ``dice`` on the matched masks at tile size, and
     ``presence`` times BCE on the presence logit. Box losses and the score loss are summed
     over the targets and divided by their number, as DETR; the mask losses are averaged.
@@ -232,6 +232,8 @@ class ConceptTask(Task):
         phrases: dict[int, list[str]],
         absent_share: float = 0.2,
         cls: float = 2.0,
+        cls_alpha: float = 0.25,  # -1 weighs positives and negatives equally
+        cls_gamma: float = 2.0,  # 0 with cls_alpha -1 is plain BCE
         l1: float = 5.0,
         giou: float = 2.0,
         focal: float = 20.0,
@@ -249,6 +251,7 @@ class ConceptTask(Task):
             raise ValueError(f"phrases needs at least one phrase per type, got {phrases}")
         self.model = model
         self.absent_share, self.min_size, self.threshold = absent_share, min_size, threshold
+        self.cls_alpha, self.cls_gamma = cls_alpha, cls_gamma
         self.weights = {
             "cls": cls,
             "l1": l1,
@@ -312,7 +315,9 @@ class ConceptTask(Task):
             masks_pred.append(out.pred_masks[b, q])
             masks_true.append(true[g])
         if present.any():
-            parts["cls"] = sigmoid_focal_loss(logits[present], cls_target[present], reduction="sum")
+            parts["cls"] = sigmoid_focal_loss(
+                logits[present], cls_target[present], self.cls_alpha, self.cls_gamma, "sum"
+            )
             parts["cls"] = parts["cls"] / n_targets
             up = F.interpolate(torch.cat(masks_pred)[:, None].float(), size, mode="bilinear")[:, 0]
             t = torch.cat(masks_true).float()

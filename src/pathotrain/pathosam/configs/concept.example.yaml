@@ -20,6 +20,8 @@ task:
     5: [neoplastic cell, tumour cell, tumor cell]
   absent_share: 0.2         # share of prompts for a type the tile lacks
   cls: 2.0                  # loss (and matching) weights
+  cls_alpha: 0.25           # score focal loss; 0.25 lowers scores (best threshold 0.4)
+  cls_gamma: 2.0            # cls_alpha -1, cls_gamma 0 is plain BCE
   l1: 5.0
   giou: 2.0
   focal: 20.0
