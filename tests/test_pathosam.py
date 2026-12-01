@@ -444,6 +444,21 @@ def _typed_batch():
     return images, target
 
 
+def test_concept_prompts_follow_type_weights(monkeypatch):
+    from pathotrain.pathosam.task import ConceptTask
+
+    model = _tiny_concept(monkeypatch)
+    phrases = {0: ["cell"], 2: ["lymphocyte"]}
+    task = ConceptTask(model, phrases, absent_share=0.0, type_weights={0: 9})
+    np.random.seed(0)
+    picks = [task._prompt({0: [1, 2], 2: [2]})[0] for _ in range(2000)]
+    assert 0.85 < picks.count("cell") / len(picks) < 0.95  # 9 : 1
+    with pytest.raises(ValueError, match="without phrases"):
+        ConceptTask(model, phrases, type_weights={3: 2})
+    with pytest.raises(ValueError, match="positive"):
+        ConceptTask(model, phrases, type_weights={2: 0})
+
+
 @pytest.mark.parametrize("absent_share", [0.0, 1.0])  # present types, or absent ones
 def test_concept_step_trains_the_detector_not_the_vit_or_text_encoder(monkeypatch, absent_share):
     from pathotrain.pathosam.task import ConceptTask
