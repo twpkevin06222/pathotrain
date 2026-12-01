@@ -211,9 +211,9 @@ class ConceptTask(Task):
 
     The queries are matched to the targets (Hungarian, on ``cls`` times the negative
     score, ``l1`` times the boxes' L1 distance and ``giou`` times their negative GIoU),
-    and the loss is: ``cls`` times focal loss (``cls_alpha``, ``cls_gamma``) on every
-    query's score (matched 1, else 0; present prompts only, since the presence head answers absence), ``l1`` and ``giou``
-    on the matched boxes, ``focal`` and ``dice`` on the matched masks at tile size, and
+    and the loss is: ``cls`` times BCE on every query's score (matched 1, else 0; present
+    prompts only, since the presence head answers absence; focal with ``cls_gamma`` > 0,
+    weighted by ``cls_alpha`` unless -1), ``l1`` and ``giou`` on the matched boxes, ``focal`` and ``dice`` on the matched masks at tile size, and
     ``presence`` times BCE on the presence logit. Box losses and the score loss are summed
     over the targets and divided by their number, as DETR; the mask losses are averaged.
     Only the last decoder layer is supervised (``Sam3Model`` returns no other).
@@ -232,8 +232,8 @@ class ConceptTask(Task):
         phrases: dict[int, list[str]],
         absent_share: float = 0.2,
         cls: float = 2.0,
-        cls_alpha: float = 0.25,  # -1 weighs positives and negatives equally
-        cls_gamma: float = 2.0,  # 0 with cls_alpha -1 is plain BCE
+        cls_alpha: float = -1,  # DETR's 0.25 lowered scores: best threshold 0.4, not 0.5
+        cls_gamma: float = 0.0,  # BCE; focal (2) without alpha scored below BCE on PQ
         l1: float = 5.0,
         giou: float = 2.0,
         focal: float = 20.0,
