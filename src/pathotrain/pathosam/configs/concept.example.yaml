@@ -17,9 +17,17 @@ task_type: concept
 task:
   phrases:                  # type: phrases; the first is validated and goes on the card
     0: [cell, nucleus, nuclei]          # 0: every nucleus, whatever its type
+    1: [inflammatory cell, immune cell, inflammatory nucleus]   # PanNuke label order
+    2: [connective tissue cell, stromal cell, connective tissue nucleus]
+    3: [dead cell, necrotic cell, dead nucleus]
+    4: [epithelial cell, normal epithelial cell, epithelial nucleus]
     5: [neoplastic cell, tumour cell, tumor cell]
+  # Train every type you will prompt: training only some phrases blurs the others
+  # (PanNuke, cell + neoplastic only: typed mPQ 0.35 vs zero-shot 0.41).
   absent_share: 0.2         # share of prompts for a type the tile lacks
-  # type_weights: {0: 3}    # draw a type in proportion to these (default 1 each)
+  type_weights: {0: 3, 3: 3}  # draw a type in proportion to these (default 1 each): cell
+                              # back to about half the prompts; necrosis is rare.
+                              # PanNuke test typed mPQ 0.506, necrosis PQ 0.033 -> 0.253
   cls: 2.0                  # loss (and matching) weights
   cls_alpha: -1             # score loss: -1 and 0 is BCE, calibrated at threshold 0.5;
   cls_gamma: 0              # focal alpha 0.25 lowered scores (best threshold 0.4)
@@ -35,7 +43,7 @@ task:
   warmup_epochs: 0.5
 
 trainer:
-  max_epochs: 10
+  max_epochs: 5             # val F1 still rose slightly at epoch 5 on PanNuke
   precision: bf16-mixed
 
 checkpoint:

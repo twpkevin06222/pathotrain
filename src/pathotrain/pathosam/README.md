@@ -115,7 +115,10 @@ mask heads.
 - **Prompts:** `task.phrases` maps a nucleus type to its phrases. Type 0 means every
   nucleus. Each tile gets one phrase per step. With probability `task.absent_share`, the
   phrase names a type the tile lacks, which gives no targets, and only the presence head
-  learns from it.
+  learns from it. `task.type_weights` draws types in proportion to their weight (default
+  1 each). The example config trains all six PanNuke phrases with `{0: 3, 3: 3}` (cell and
+  the rare necrosis more often): test typed mPQ 0.506 at threshold 0.5, against 0.398 for
+  zero-shot SAM 3. Training only some types lowers the untrained ones.
 - **Loss (DETR-style):** queries are Hungarian-matched to the targets on score, box L1
   and GIoU. The loss adds BCE on every query's score (present prompts only), L1 and GIoU
   on the matched boxes, focal and Dice on the matched masks, and BCE on presence. Only the
