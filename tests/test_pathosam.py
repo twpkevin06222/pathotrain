@@ -210,6 +210,66 @@ def test_exemplar_sends_each_box_with_its_types_text(monkeypatch, tmp_path):
     assert metrics["val/exemplar_text/bpq@0.5"] == 1 and metrics["val/exemplar_text/mpq@0.5"] == 1
 
 
+def test_parse_boxes_reads_per_mille_and_keeps_the_complete_boxes_of_a_cut_off_answer():
+    from pathotrain.pathosam.eval import parse_boxes
+
+    answer = """```json
+[{"bbox_2d": [500, 0, 250, 500], "label": "cell"}, {"bbox_2d": [10, 10, 10, 20]},
+ {"bbox_2d": [0, 900, 1200, 1000]}, {"bbox_2d": [100, 1"""
+    boxes = parse_boxes(answer, (200, 400))  # height, width
+    np.testing.assert_allclose(boxes, [[100, 0, 200, 100], [0, 180, 400, 200]])
+
+
+def test_grounded_segments_each_vlm_box_with_its_phrases_type(monkeypatch, tmp_path):
+    from PIL import Image
+
+    from pathotrain.pathosam import eval as pathosam_eval
+
+    inst = np.zeros((32, 32), np.uint8)
+    inst[2:10, 2:10], inst[20:30, 20:30] = 1, 2
+    types = np.where(inst == 1, 1, np.where(inst == 2, 4, 0)).astype(np.uint8)
+    for folder, array in (
+        ("img", np.zeros((32, 32, 3), np.uint8)),
+        ("inst", inst),
+        ("type", types),
+    ):
+        (tmp_path / folder).mkdir()
+        Image.fromarray(array).save(tmp_path / folder / "a.png")
+    true_boxes = {"inflammatory cell": [[2, 2, 10, 10]], "epithelial cell": [[20, 20, 30, 30]]}
+
+    class FakeGrounder:  # boxes exactly the true nuclei of the phrase's type
+        def __init__(self, name, device, max_new_tokens, scale):
+            pass
+
+        def boxes(self, image, phrase):
+            return np.array(true_boxes.get(phrase, []), np.float64).reshape(-1, 4)
+
+    class FakeTracker:  # a box's mask is the box
+        def __init__(self, model):
+            pass
+
+        def encode(self, image):
+            return None
+
+        def predict(self, emb, size, boxes=None):
+            masks = np.zeros((len(boxes), *size), bool)
+            for m, (x0, y0, x1, y1) in zip(masks, boxes.astype(int), strict=True):
+                m[y0:y1, x0:x1] = True
+            return masks, None
+
+    monkeypatch.setattr(pathosam_eval, "Grounder", FakeGrounder)
+    monkeypatch.setattr(pathosam_eval, "Tracker", FakeTracker)
+    monkeypatch.setattr(pathosam_eval, "InteractiveSam", torch.nn.Identity)
+    data = {"images": tmp_path / "img", "instances": tmp_path / "inst", "types": tmp_path / "type"}
+    prompts = {1: "inflammatory cell", 3: "dead cell", 4: "epithelial cell"}
+    cfg = {"num_classes": 6, "data": {"val": data}, "grounded": {"prompts": prompts}}
+    metrics = pathosam_eval.evaluate(cfg, "val", only="grounded")
+    assert metrics["val/grounded/bpq"] == 1 and metrics["val/grounded/mpq"] == 1
+    assert metrics["val/grounded/boxes_per_tile"] == 2
+    with pytest.raises(ValueError, match="grounded section"):
+        pathosam_eval.evaluate({"data": cfg["data"]}, "val", only="grounded")
+
+
 def test_onnx_export_runs_a_click_session_like_pytorch(monkeypatch, tmp_path):
     pytest.importorskip("onnxruntime")
     import json

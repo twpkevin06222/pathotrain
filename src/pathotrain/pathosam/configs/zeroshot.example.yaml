@@ -41,7 +41,21 @@ text:
   mask_threshold: 0.5
   batch_size: 8             # tiles per forward pass
 
-num_classes: 6              # types plus background, for the exemplar's and text's PQ
+# A VLM boxes every object of each phrase, then the tracker's model segments each box
+# (one mask per box). Prompts as text's. Remove this section to skip it.
+grounded:
+  vlm: qwen3-vl-4b          # a pathotrain.pathovlm VLMS name (Qwen3-VL answers in per mille)
+  prompts:
+    1: inflammatory cell
+    2: connective tissue cell
+    3: dead cell
+    4: epithelial cell
+    5: neoplastic cell
+  max_new_tokens: 2048      # per phrase; a cut-off answer keeps its complete boxes
+  scale: 1.0                # enlarge the tile the VLM sees (Qwen3-VL: 32 px per token; it
+                            # caps an image at 1024 tokens, ~1024 x 1024 px)
+
+num_classes: 6              # types plus background, for exemplar's, text's and grounded's PQ
 # Label order of the pannuke_split conversion (neoplastic is label 5).
 class_names: [background, inflammatory, connective, necrosis, epithelial, neoplastic]
 
