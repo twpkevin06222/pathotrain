@@ -10,8 +10,9 @@
 The model folder (:func:`export`), for patholamina's sam3 service: ``model.safetensors``
 (SAM 3 with the fine-tuned tracker and, with ``--concept-checkpoint``, the fine-tuned
 concept model merged in) with SAM 3's config and processor files, and
-``model_card.json`` (task ``promptable_segmentation``, ``input.mpp`` the training mpp,
-``prompt_vocabulary``: ``[{phrase, synonyms, class_id}]``, one class per ``class_id``). ``--register NAME`` adds it to the MLflow registry with the card at
+``model_card.json``, pathoinfer's ``PromptableCard`` (task ``promptable_segmentation``,
+framework ``hf``, ``input.mpp`` the training mpp, ``prompt_vocabulary``:
+``[{phrase, synonyms, class_id}]``, classes ``0..max class_id``, no background). ``--register NAME`` adds it to the MLflow registry with the card at
 the version's artifact root, as patholamina's ``register_model.py`` expects.
 
 ONNX (:func:`export_onnx`, ``--onnx``) needs the export extra
@@ -66,8 +67,6 @@ from pathotrain.pathosam.model import PAD, ConceptSam, InteractiveSam, to_tile
 # cell" 0.85; "nucleus" 0.08 and "tumor cell" 0.36 are left out).
 PROMPT_VOCABULARY = ("cell=nucleus,nuclei", "neoplastic cell=tumour cell,tumor cell")
 """Default ``--prompt`` values: ``phrase[=synonym,...][:class_id]``."""
-IMAGE_SIZE = 1008
-"""SAM 3 resizes every tile to this side inside the model."""
 FPN = ("fpn0", "fpn1", "fpn2")
 DECODER_INPUTS = (*FPN, "points", "labels", "mask_input", "has_mask")
 DECODER_OUTPUTS = ("low_res", "iou", "multi_low_res", "multi_iou")
@@ -258,11 +257,15 @@ def export(
       without its checkpoint stays base SAM 3. With SAM 3's ``config.json``,
       processor and tokenizer files and ``LICENSE``, so ``Sam3TrackerModel`` (clicks, boxes)
       and ``Sam3Model`` (text) both load the folder with ``from_pretrained``;
-    - ``model_card.json``: task ``promptable_segmentation``, ``input.mpp`` (the training
-      mpp, :func:`training_mpp`), ``input.tile_size`` and ``input.image_size``, and
-      ``prompt_vocabulary`` (:func:`vocabulary`), the text prompts SAM 3 finds nuclei with on
-      H&E, each with synonyms and the class it suggests (``classes``). It defaults to the
-      concept checkpoint's ``phrases`` (type as class), else :data:`PROMPT_VOCABULARY`.
+    - ``model_card.json``: pathoinfer's ``PromptableCard`` (its ``docs/model_contract.md``):
+      task ``promptable_segmentation``, framework ``hf``, ``input.mpp`` (the training mpp,
+      :func:`training_mpp`) and ``input.tile_size``, and ``prompt_vocabulary``
+      (:func:`vocabulary`), the text prompts SAM 3 finds nuclei with on H&E, each with
+      synonyms and the class it suggests. It defaults to the concept checkpoint's
+      ``phrases`` (type as class), else :data:`PROMPT_VOCABULARY`. Classes are ``0..max
+      class_id``, each named after its first phrase (``class_<i>`` for an id no phrase
+      names), in tab20 colours; none is background, as type 0 is "every nucleus". Other
+      provenance and the licence go under ``provenance.source_metadata``.
 
     With ``register``, also log the folder to MLflow and register it as a new version of
     that model, with the card at the version's artifact root, as patholamina's
@@ -301,41 +304,51 @@ def export(
     save_file(merged, out / "model.safetensors", metadata={"format": "pt"})
     trained = checkpoint or concept_checkpoint
     run_id = experiment.checkpoint_run_id(trained) if trained else None
+    names: dict[int, str] = {}
+    for e in entries:
+        names.setdefault(e["class_id"], e["phrase"])
     card = {
         "schema_version": 1,
         "name": name or register or cfg.get("name", "sam3"),
         "version": "1",
         "task": "promptable_segmentation",
-        "framework": "transformers",
+        "framework": "hf",
         "file": "model.safetensors",
         "precision": "fp32",
         "input": {
             "tile_size": size,
-            "image_size": IMAGE_SIZE,
             "mpp": mpp,
             "channel_order": "RGB",
             "normalisation": {"mean": [0.5] * 3, "std": [0.5] * 3, "scale": 1 / 255},
         },
         "prompt_vocabulary": entries,
-        # One class per class_id, named after the first phrase that suggests it.
         "classes": [
-            {"id": cid, "name": next(e["phrase"] for e in entries if e["class_id"] == cid)}
-            for cid in sorted({e["class_id"] for e in entries})
+            {
+                "id": i,
+                "name": names.get(i, f"class_{i}"),
+                "color": list(experiment.TAB20[i % len(experiment.TAB20)]),
+            }
+            for i in range(max(names) + 1)
         ],
+        "background_id": None,  # type 0 is "every nucleus", not background
+        "recommended_overlap": 0.25,  # as the other exports' --overlap default
         "provenance": {
             "training_run_id": run_id,
-            "base_model": f"{SAM3_REPO}@{revision}",
-            "checkpoint": str(Path(checkpoint).resolve()) if checkpoint else None,
-            "concept_checkpoint": str(Path(concept_checkpoint).resolve())
-            if concept_checkpoint
-            else None,
-            "fine_tuned": [
-                half
-                for half, path in (("tracker", checkpoint), ("detector", concept_checkpoint))
-                if path
-            ],
+            "source_metadata": {
+                "base_model": f"{SAM3_REPO}@{revision}",
+                "checkpoint": str(Path(checkpoint).resolve()) if checkpoint else None,
+                "concept_checkpoint": str(Path(concept_checkpoint).resolve())
+                if concept_checkpoint
+                else None,
+                "fine_tuned": [
+                    half
+                    for half, path in (("tracker", checkpoint), ("detector", concept_checkpoint))
+                    if path
+                ],
+                "licence": "SAM License (facebook/sam3); a fine-tuned checkpoint adds its "
+                "data's terms",
+            },
         },
-        "licence": "SAM License (facebook/sam3); a fine-tuned checkpoint adds its data's terms",
     }
     (out / experiment.CARD_FILE).write_text(json.dumps(card, indent=2) + "\n")
     if register is not None:

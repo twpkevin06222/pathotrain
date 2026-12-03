@@ -348,10 +348,15 @@ def test_model_folder_merges_the_tracker_into_sam3_and_registers_with_its_card(
     for key, value in trained.items():
         assert torch.equal(merged[full(key)], value), key
     card = json.loads((out / "model_card.json").read_text())
-    assert card["task"] == "promptable_segmentation" and card["file"] == "model.safetensors"
-    assert card["input"]["mpp"] == 0.25 and card["input"]["image_size"] == 1008
+    assert card["task"] == "promptable_segmentation" and card["framework"] == "hf"
+    assert card["file"] == "model.safetensors" and card["input"]["mpp"] == 0.25
     assert card["prompt_vocabulary"] == [{"phrase": "cell", "synonyms": [], "class_id": 0}]
-    assert card["classes"] == [{"id": 0, "name": "cell"}]
+    assert card["classes"] == [{"id": 0, "name": "cell", "color": [31, 119, 180]}]
+    assert card["background_id"] is None  # type 0 is every nucleus
+    assert card["provenance"]["source_metadata"]["fine_tuned"] == []  # no --checkpoint
+    # pathoinfer owns the schema: when it is installed, its loader must accept the folder.
+    loader = pytest.importorskip("pathoinfer.registry.loader")
+    assert loader.validate_folder(out).task == "promptable_segmentation"
 
     client = MlflowClient(sqlite_store(db)["tracking_uri"])
     uri = client.get_model_version_download_uri("sam", "1")
@@ -610,7 +615,18 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
         {"phrase": "cell", "synonyms": ["nucleus"], "class_id": 0},
         {"phrase": "neoplastic cell", "synonyms": [], "class_id": 5},
     ]
-    assert card["provenance"]["fine_tuned"] == ["detector"]
+    assert card["provenance"]["source_metadata"]["fine_tuned"] == ["detector"]
+    # Ids 1-4 have no phrase: named placeholders keep the ids 0..5 pathoinfer needs.
+    assert [c["name"] for c in card["classes"]] == [
+        "cell",
+        "class_1",
+        "class_2",
+        "class_3",
+        "class_4",
+        "neoplastic cell",
+    ]
+    loader = pytest.importorskip("pathoinfer.registry.loader")
+    assert loader.validate_folder(out).task == "promptable_segmentation"
     with pytest.raises(KeyError, match="no detector_model"):
         pathosam_export.merge_concept(model.sam, {})
     with pytest.raises(TypeError, match="ConceptSam"):
