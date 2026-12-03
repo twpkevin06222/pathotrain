@@ -147,9 +147,12 @@ the VAE decoder.
 import numpy as np
 import onnxruntime as ort
 
-session = ort.InferenceSession("model.onnx", providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-image = (he_tiles / 255).astype(np.float32).transpose(0, 3, 1, 2)  # (B, H, W, 3) uint8 -> (B, 3, H, W)
-noise = np.random.default_rng(0).standard_normal((len(image), 4, 64, 64), dtype=np.float32)  # 512 px
+providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+session = ort.InferenceSession("model.onnx", providers=providers)
+# (B, H, W, 3) uint8 -> (B, 3, H, W)
+image = (he_tiles / 255).astype(np.float32).transpose(0, 3, 1, 2)
+# latents for 512 px tiles
+noise = np.random.default_rng(0).standard_normal((len(image), 4, 64, 64), dtype=np.float32)
 (ihc,) = session.run(None, {"image": image, "noise": noise})
 ```
 
