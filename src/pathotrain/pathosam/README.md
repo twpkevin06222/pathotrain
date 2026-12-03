@@ -54,6 +54,15 @@ config). It's scored exactly as `cellseg.prompted` scores text prompts, with the
 `prompts`, `thresholds`, `mask_threshold` and `batch_size`. One phrase per type gives
 typed PQ; a single phrase (`prompts: cell`) gives binary PQ only.
 
+**`grounded`: a VLM's boxes, segmented by SAM 3's point and box model** (with a
+`grounded` section in the config). Qwen3-VL (`grounded.vlm`, from `pathovlm`'s models) is
+asked to box every object of each phrase in `grounded.prompts`; each box goes to the
+tracker's model (fine-tuned with `--checkpoint`, exported with `--onnx`) for one mask,
+which takes the phrase's type. `grounded.scale` enlarges the tile the VLM sees, since
+Qwen3-VL's 32 px per token is coarse for nuclei. It's scored with the same PQ metrics, at one point since
+the boxes carry no score, plus `boxes_per_tile`. Compare it with `tracker`'s `iou_box_0.0`
+(the same masks from true boxes) to see what the VLM's boxes cost.
+
 Metrics are keyed `<split>/<evaluation>/<metric>`.
 
 ## Fine-tuning the point and box model

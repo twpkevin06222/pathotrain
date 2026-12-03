@@ -7,10 +7,12 @@
     python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only tracker --onnx out/
     python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only text \
         --checkpoint runs/concept/checkpoints/best.ckpt     # a fine-tuned concept model
+    python -m pathotrain.pathosam.eval zeroshot.yaml --split test --only grounded
 
-Start from ``configs/zeroshot.example.yaml`` beside this module. Three evaluations, all
-with prompts simulated from the ground truth (``data[split]``, an
-``InstanceTileFolderDataset``); SAM 3 (``facebook/sam3``) is gated, SAM License:
+Start from ``configs/zeroshot.example.yaml`` beside this module. Four evaluations on
+``data[split]``, an ``InstanceTileFolderDataset``: the first two with prompts simulated
+from the ground truth, the last two from text alone. SAM 3 (``facebook/sam3``) is gated,
+SAM License:
 
 - ``tracker``, SAM 3's point and box model (``Sam3TrackerModel``), one object per prompt:
   zero-shot, or fine-tuned by :mod:`pathotrain.pathosam.train` with ``--checkpoint``.
@@ -36,9 +38,18 @@ with prompts simulated from the ground truth (``data[split]``, an
   ``prompts``, ``thresholds``, ``mask_threshold`` and ``batch_size``, read from ``text``):
   ``bpq``, ``mpq``, ``pq_<type>``, ``dq``, ``sq`` and ``nuclei_per_tile`` per threshold.
 
+- ``grounded`` (with a ``grounded`` section in the config), a VLM of
+  :data:`pathotrain.pathovlm.models.VLMS` (``vlm``, Qwen3-VL) asked to box every object
+  of each phrase in ``prompts`` (one per type, or a single phrase for untyped nuclei),
+  then the ``tracker``'s model given each box: one mask per box, taking the phrase's
+  type, overlaps to the earlier box. ``scale`` enlarges the tile the VLM sees. Scored like ``exemplar`` at one point (no score to
+  threshold), plus ``boxes_per_tile``. Measures the VLM's boxes: with true boxes, the
+  same masks score ``iou_box_0.0``.
+
 ``--checkpoint`` takes a model fine-tuned by :mod:`pathotrain.pathosam.train`: a point and
-box model replaces the ``tracker``'s, a concept model (``task_type: concept``) the one
-``exemplar`` and ``text`` use. The other evaluations stay zero-shot.
+box model replaces the one ``tracker`` and ``grounded`` use, a concept model
+(``task_type: concept``) the one ``exemplar`` and ``text`` use. The other evaluations stay
+zero-shot.
 
 The tile is encoded once and reused for every prompt. Metrics print as JSON keyed
 ``<split>/<evaluation>/<metric>``. Fine-tuning validates with the same ``tracker`` code.
@@ -46,6 +57,7 @@ The tile is encoded once and reused for every prompt. Metrics print as JSON keye
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -64,8 +76,13 @@ from pathotrain.engine import load_config
 from pathotrain.pathofm.sam3 import SAM3_REPO, SAM3_REVISION
 from pathotrain.pathosam.model import PAD, ConceptSam, InteractiveSam, to_tile
 from pathotrain.pathosam.prompts import box, center_click, corrective_click
+from pathotrain.pathovlm import chat, load_vlm
 
 SAM_MEAN = SAM_STD = (0.5, 0.5, 0.5)  # SAM 3's processor normalisation
+# Qwen3-VL's grounding question; it answers [{"bbox_2d": [x0, y0, x1, y1], ...}] per mille.
+GROUNDING = "Locate every {} in the image, output its bbox coordinates in JSON format."
+_NUM = r"\s*(-?\d+(?:\.\d+)?)\s*"
+_BOX = re.compile(rf"\[{_NUM},{_NUM},{_NUM},{_NUM}\]")
 
 
 class Tracker:
@@ -249,6 +266,53 @@ class Exemplar:
         return out
 
 
+def parse_boxes(answer: str, size: tuple[int, int]) -> np.ndarray:
+    """The ``(N, 4)`` xyxy boxes in pixels of a tile of ``size`` (height, width) from a
+    Qwen3-VL ``answer`` in per mille. Reads every ``[x0, y0, x1, y1]``, so an answer cut off
+    by the token limit keeps its complete boxes; boxes with no area are dropped."""
+    h, w = size
+    found = np.array(_BOX.findall(answer), dtype=np.float64).reshape(-1, 4)
+    found = np.clip(found / 1000, 0, 1) * [w, h, w, h]
+    lo, hi = np.minimum(found[:, :2], found[:, 2:]), np.maximum(found[:, :2], found[:, 2:])
+    return np.concatenate([lo, hi], 1)[(hi > lo).all(1)]
+
+
+class Grounder:
+    """A VLM of :data:`pathotrain.pathovlm.models.VLMS` asked, greedily, to box every
+    object a phrase names. ``scale`` enlarges the image the VLM sees (Qwen3-VL gives one
+    token per 32 px, coarse for 10-20 px nuclei); boxes stay in the original's pixels."""
+
+    def __init__(
+        self, name: str, device: str, max_new_tokens: int = 2048, scale: float = 1.0
+    ) -> None:
+        self.model, self.processor = load_vlm(name)
+        self.model.to(device)
+        self.device, self.max_new_tokens, self.scale = device, max_new_tokens, scale
+
+    @torch.no_grad()
+    def boxes(self, image: Image.Image, phrase: str) -> np.ndarray:
+        """The ``(N, 4)`` xyxy pixel boxes of every ``phrase`` in ``image``."""
+        text = self.processor.apply_chat_template(
+            chat(GROUNDING.format(phrase)), tokenize=False, add_generation_prompt=True
+        )
+        w, h = image.size
+        seen = image.resize((round(w * self.scale), round(h * self.scale)), Image.BICUBIC)
+        inputs = self.processor(text=[text], images=[[seen]], return_tensors="pt")
+        inputs = inputs.to(self.device)
+        ids = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens, do_sample=False)
+        answer = self.processor.decode(
+            ids[0, inputs["input_ids"].shape[1] :], skip_special_tokens=True
+        )
+        return parse_boxes(answer, image.size[::-1])
+
+
+def pq_metrics(r: dict[str, Tensor], names: list[str]) -> dict[str, float]:
+    """``bpq``, ``mpq``, ``dq``, ``sq`` and ``pq_<type>`` (``names`` from background on) of a
+    :class:`~pathotrain.cellseg.task.PanopticQuality` result."""
+    out = {k: r[k].item() for k in ("bpq", "mpq", "dq", "sq")}
+    return out | {f"pq_{n}": v.item() for n, v in zip(names[1:], r["pq"][1:], strict=True)}
+
+
 def evaluate(
     cfg: dict,
     split: str,
@@ -256,20 +320,23 @@ def evaluate(
     checkpoint: str | Path | None = None,
     onnx: str | Path | None = None,
 ) -> dict[str, float]:
-    """Run the evaluations of ``cfg`` (``only`` one of them; ``text`` only with a ``text``
-    section) on ``data[split]``. ``checkpoint`` (:mod:`pathotrain.pathosam.train`) replaces
-    the tracker if it is a point and box model, the concept model of ``exemplar`` and
-    ``text`` if it is a concept one; ``onnx``, a folder of
+    """Run the evaluations of ``cfg`` (``only`` one of them; ``text`` and ``grounded`` only
+    with their section) on ``data[split]``. ``checkpoint`` (:mod:`pathotrain.pathosam.train`)
+    replaces the tracker of ``tracker`` and ``grounded`` if it is a point and box model, the
+    concept model of ``exemplar`` and ``text`` if it is a concept one; ``onnx``, a folder of
     :mod:`pathotrain.pathosam.export`, replaces the tracker. Otherwise SAM 3 zero-shot.
 
     Raises:
         ValueError: ``checkpoint`` fits none of the evaluations run, or ``only`` is
-            ``text`` and the config has no ``text`` section.
+            ``text`` or ``grounded`` and the config has no such section.
     """
     device = "cuda" if torch.cuda.is_available() else "cpu"
     run_text = only == "text" or (only is None and "text" in cfg)
     if run_text and "text" not in cfg:
         raise ValueError("--only text needs a text section in the config")
+    run_grounded = only == "grounded" or (only is None and "grounded" in cfg)
+    if run_grounded and "grounded" not in cfg:
+        raise ValueError("--only grounded needs a grounded section in the config")
     transform = eval_transform(mean=SAM_MEAN, std=SAM_STD)
     dataset = InstanceTileFolderDataset(transform=transform, **cfg["data"][split])
     limit = min(len(dataset), cfg.get("limit") or len(dataset))
@@ -288,10 +355,13 @@ def evaluate(
                 raise ValueError(f"{checkpoint} is a concept model: score it with exemplar or text")
         else:
             interactive = model
-            if not run_tracker:
-                raise ValueError(f"{checkpoint} is a point and box model: score it with tracker")
-    if run_tracker:
-        t_cfg = cfg.get("tracker", {})
+            if not (run_tracker or run_grounded):
+                raise ValueError(
+                    f"{checkpoint} is a point and box model: score it with tracker or grounded"
+                )
+    num_classes = cfg.get("num_classes")
+    names = cfg.get("class_names") or [str(c) for c in range(num_classes or 0)]
+    if run_tracker or run_grounded:
         if onnx is not None:
             from pathotrain.pathosam.export import OnnxTracker
 
@@ -300,6 +370,8 @@ def evaluate(
             tracker = Tracker(interactive.to(device).eval())
         else:
             tracker = Tracker(InteractiveSam().to(device).eval())
+    if run_tracker:
+        t_cfg = cfg.get("tracker", {})
         jitters = t_cfg.get("box_jitter", [0.0, 0.05, 0.1])
         clicks = ClickMetrics(jitters, t_cfg.get("max_clicks", 20))
     if run_exemplar:
@@ -308,8 +380,20 @@ def evaluate(
         texts = {int(k): v for k, v in (e_cfg.get("prompts") or {}).items()}
         e_name = "exemplar_text" if texts else "exemplar"
         thresholds = sorted(e_cfg.get("thresholds", [0.5]))
-        num_classes = cfg["num_classes"]
         pq = {t: PanopticQuality(num_classes) for t in thresholds}
+    if run_grounded:
+        g_cfg = cfg["grounded"]
+        phrases = g_cfg["prompts"]
+        phrases = (
+            {int(k): v for k, v in phrases.items()} if isinstance(phrases, dict) else {1: phrases}
+        )
+        grounder = Grounder(
+            g_cfg.get("vlm", "qwen3-vl-4b"),
+            device,
+            g_cfg.get("max_new_tokens", 2048),
+            g_cfg.get("scale", 1.0),
+        )
+        grounded_pq, n_boxes = PanopticQuality(num_classes), 0
     for i in range(limit):
         image, target = dataset[i]
         inst, types = target["inst"].numpy(), target["type"].numpy()
@@ -317,11 +401,12 @@ def evaluate(
         if run_tracker and ids:
             true = np.stack([inst == k for k in ids])
             clicks.update(*track_tile(tracker, image, true, clicks.max_clicks, jitters, rng))
-        if run_exemplar:
+        if run_exemplar or run_grounded:
             kinds = instance_types(inst, types, num_classes)
+            pil = Image.open(dataset.samples[i][0]).convert("RGB")
+        if run_exemplar:
             present = sorted({int(kinds[k]) for k in ids} - {0})
             examples = [box(inst == rng.choice([k for k in ids if kinds[k] == c])) for c in present]
-            pil = Image.open(dataset.samples[i][0]).convert("RGB")
             found = exemplar.detect(
                 pil,
                 examples,
@@ -338,21 +423,31 @@ def evaluate(
                 ]
                 pred, pred_types = paint(kept, inst.shape, min_size)
                 pq[t].update(inst, kinds, pred, pred_types)
+        if run_grounded:
+            emb, kept = tracker.encode(image), []
+            # shortcut: one generate call per phrase, unbatched; batch phrases if eval is too slow
+            for c, phrase in phrases.items():
+                boxes = grounder.boxes(pil, phrase)
+                n_boxes += len(boxes)
+                if len(boxes):
+                    kept += [(1.0, m, c) for m in tracker.predict(emb, inst.shape, boxes=boxes)[0]]
+            pred, pred_types = paint(kept, inst.shape, min_size)
+            grounded_pq.update(inst, kinds, pred, pred_types)
         if i % 100 == 0:
             logger.info("{}: {}/{} tiles", split, i + 1, limit)
     metrics = {}
     if run_tracker:
         metrics |= {f"{split}/tracker/{k}": v for k, v in clicks.compute().items()}
     if run_exemplar:
-        names = cfg.get("class_names") or [str(c) for c in range(num_classes)]
         for t in thresholds:
-            r = pq[t].compute()
-            metrics |= {
-                f"{split}/{e_name}/{k}@{t}": r[k].item() for k in ("bpq", "mpq", "dq", "sq")
-            }
-            per_type = zip(names[1:], r["pq"][1:], strict=True)
-            metrics |= {f"{split}/{e_name}/pq_{n}@{t}": v.item() for n, v in per_type}
+            r = pq_metrics(pq[t].compute(), names)
+            metrics |= {f"{split}/{e_name}/{k}@{t}": v for k, v in r.items()}
         del exemplar  # frees a zero-shot copy before text loads its own
+    if run_grounded:
+        r = pq_metrics(grounded_pq.compute(), names)
+        metrics |= {f"{split}/grounded/{k}": v for k, v in r.items()}
+        metrics[f"{split}/grounded/boxes_per_tile"] = n_boxes / max(limit, 1)
+        del grounder  # frees the VLM before text loads SAM 3
     if run_text:
         from pathotrain.cellseg import prompted
 
@@ -367,7 +462,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("config", help="zeroshot.yaml")
     parser.add_argument("--split", default="val", help="data split to score (default: val)")
     parser.add_argument(
-        "--only", choices=["tracker", "exemplar", "text"], help="run one evaluation"
+        "--only", choices=["tracker", "exemplar", "text", "grounded"], help="run one evaluation"
     )
     parser.add_argument(
         "--checkpoint", help="score this fine-tuned model (pathosam.train): tracker or concept"
