@@ -1,7 +1,7 @@
 """Dense linear probe on frozen patch tokens::
 
     python -m pathotrain.histossl.eval.dense_probe midnight-12k \\
-        --train tiger224/train --test tiger224/val
+        --train tiles224/train --test tiles224/val
 
 The patch-level counterpart of :mod:`~pathotrain.histossl.eval.linear_probe`: it
 checks that SSL keeps the patch tokens' spatial information, which the tile

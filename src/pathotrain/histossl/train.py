@@ -24,7 +24,7 @@ adaptation, method, git commit). Sections (``?`` marks optional ones)::
       crops?: {global_crops: 1, global_size: 224, ...}
       augmentation?: {hed: 0.05, hsv: 0.05, blur: 0.5, jpeg: 0.0}
     eval?: {train: mhist/train.csv, test: mhist/test.csv, every: 1}  # linear probe + kNN
-           # + dense_train / dense_test: tiger224/train, tiger224/val   # dense probe
+           # + dense_train / dense_test: tiles224/train, tiles224/val   # dense probe
 
 ``best.ckpt`` follows ``probe/balanced_acc`` with ``eval``, else ``val/loss``.
 """

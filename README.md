@@ -22,7 +22,6 @@ the image-text and vision-language models) for inference.
 
 ## Installation
 
-pathotrain is not on PyPI yet; install it from source in editable mode.
 Python 3.12 or newer and an NVIDIA GPU are expected.
 
 ```bash
@@ -31,11 +30,13 @@ python -m venv .venv && source .venv/bin/activate
 # 1. PyTorch built for CUDA 13.0 (the PyPI default build may not match your GPU driver)
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 
-# 2. patchology (tiling), from PyPI; it brings OpenSlide's binaries with it
-pip install patchology
-# or, from a local checkout: pip install -e ../patchology
+# 2. pathotrain; it brings patchology (tiling) and OpenSlide's binaries with it
+pip install pathotrain
+```
 
-# 3. pathotrain
+For development, install from a clone in editable mode:
+
+```bash
 git clone https://github.com/twpkevin06222/pathotrain.git
 cd pathotrain
 pip install -e .
@@ -55,9 +56,9 @@ extra. The full list of extras:
 | `all` | every extra above | everything |
 
 ```bash
-pip install -e ".[detection]"          # one extra
-pip install -e ".[detection,export]"   # a combination
-pip install -e ".[all]"                # everything
+pip install "pathotrain[detection]"          # one extra
+pip install "pathotrain[detection,export]"   # a combination
+pip install "pathotrain[all]"                # everything
 ```
 
 Foundation-model weights (about 4.5 GB each) download from Hugging Face into
@@ -154,15 +155,15 @@ on whole slides yet.
 
 | Module | Task | Framework | Example config |
 |---|---|---|---|
-| [`segmentation`](src/pathotrain/segmentation/README.md) | Tissue / region segmentation from GeoJSON annotations | [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch) (U-Net, U-Net++, DeepLabV3+, UPerNet, SegFormer, ...), [nnU-Net](https://github.com/MIC-DKFZ/dynamic-network-architectures) networks, and `pathofm` backbones as encoders | `segmentation/config.example.yaml` |
-| [`cellseg`](src/pathotrain/cellseg/README.md) | Nucleus segmentation and typing: semantic, instance (HoVer-Net style, PQ metrics, ONNX export), a CellViT++ cell classifier, and zero-shot SAM 3 from text prompts | HoVer-Net, HoVer-NeXt and CellViT written from the papers, on timm ImageNet or `pathofm` encoders | `cellseg/configs/*.example.yaml` |
-| [`pathosam`](src/pathotrain/pathosam/README.md) | Interactive (click / box), example-box and text-prompt segmentation with SAM 3: zero-shot baselines with simulated prompts (IoU, clicks to 85 / 90% IoU, PQ), fine-tuning of the click / box model on simulated sessions and of the text model on typed nuclei, and export of one serving folder with a prompt vocabulary | [transformers](https://github.com/huggingface/transformers) SAM 3 (`Sam3TrackerModel`, `Sam3Model`; gated, SAM License) | `pathosam/configs/*.example.yaml` |
-| [`pathocls`](src/pathotrain/pathocls/README.md) | Tile classification: a linear probe on a frozen foundation model (cached embeddings, or online with augmentation) or a fine-tuned one, exported to ONNX for pathoinfer | `pathofm` backbones (or histossl checkpoints) or timm models, with a linear or MLP head | `pathocls/config.example.yaml` |
-| [`detection`](src/pathotrain/detection/README.md) | Cell / object detection | [RF-DETR](https://github.com/roboflow/rf-detr) nano to large (DINOv2 backbone, DETR decoder), COCO-pretrained | `detection/config.example.yaml` |
-| [`pathogen`](src/pathotrain/pathogen/README.md) | Virtual staining (e.g. H&E to IHC) from registered tile pairs | [diffusers](https://github.com/huggingface/diffusers): latent diffusion with a frozen SD VAE and a UNet (DDPM / DDIM), or SiT with rectified flow and REPA | `pathogen/config.example.yaml` |
-| [`histossl`](src/pathotrain/histossl/README.md) | Self-supervised (continued) pretraining of pathology foundation models | DINOv2 (DINO + iBOT + KoLeo / KDE, incl. the OpenMidnight recipe), teacher-JEPA, LeJEPA; full, last-N or LoRA ([peft](https://github.com/huggingface/peft)) adaptation; linear, kNN and dense probes | `histossl/configs/*.example.yaml` |
-| [`pathoclip`](src/pathotrain/pathoclip/README.md) | Image-text contrastive fine-tuning on pathology captions, for zero-shot tile classification and image-text retrieval | [transformers](https://github.com/huggingface/transformers) SigLIP 2 (base, so400m) with its sigmoid loss, LoRA ([peft](https://github.com/huggingface/peft)) or full, on one or both towers; or a frozen `pathofm` image tower (LiT) with cached embeddings; ARCH data | `pathoclip/configs/*.example.yaml` |
-| [`pathovlm`](src/pathotrain/pathovlm/README.md) | VLM fine-tuning and post-training for pathology VQA | [transformers](https://github.com/huggingface/transformers) Qwen3-VL and SmolVLM2 with LoRA ([peft](https://github.com/huggingface/peft)); [TRL](https://github.com/huggingface/trl) stages: SFT, DPO / MPO, KTO, GRPO / GSPO, RLOO, on-policy distillation, online DPO; logged like the other modules; PathVQA data | `pathovlm/configs/*.example.yaml` |
+| [`segmentation`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/segmentation/README.md) | Tissue / region segmentation from GeoJSON annotations | [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch) (U-Net, U-Net++, DeepLabV3+, UPerNet, SegFormer, ...), [nnU-Net](https://github.com/MIC-DKFZ/dynamic-network-architectures) networks, and `pathofm` backbones as encoders | `segmentation/config.example.yaml` |
+| [`cellseg`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/cellseg/README.md) | Nucleus segmentation and typing: semantic, instance (HoVer-Net style, PQ metrics, ONNX export), a CellViT++ cell classifier, and zero-shot SAM 3 from text prompts | HoVer-Net, HoVer-NeXt and CellViT written from the papers, on timm ImageNet or `pathofm` encoders | `cellseg/configs/*.example.yaml` |
+| [`pathosam`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathosam/README.md) | Interactive (click / box), example-box and text-prompt segmentation with SAM 3: zero-shot baselines with simulated prompts (IoU, clicks to 85 / 90% IoU, PQ), fine-tuning of the click / box model on simulated sessions and of the text model on typed nuclei, and export of one serving folder with a prompt vocabulary | [transformers](https://github.com/huggingface/transformers) SAM 3 (`Sam3TrackerModel`, `Sam3Model`; gated, SAM License) | `pathosam/configs/*.example.yaml` |
+| [`pathocls`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathocls/README.md) | Tile classification: a linear probe on a frozen foundation model (cached embeddings, or online with augmentation) or a fine-tuned one, exported to ONNX for pathoinfer | `pathofm` backbones (or histossl checkpoints) or timm models, with a linear or MLP head | `pathocls/config.example.yaml` |
+| [`detection`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/detection/README.md) | Cell / object detection | [RF-DETR](https://github.com/roboflow/rf-detr) nano to large (DINOv2 backbone, DETR decoder), COCO-pretrained | `detection/config.example.yaml` |
+| [`pathogen`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathogen/README.md) | Virtual staining (e.g. H&E to IHC) from registered tile pairs | [diffusers](https://github.com/huggingface/diffusers): latent diffusion with a frozen SD VAE and a UNet (DDPM / DDIM), or SiT with rectified flow and REPA | `pathogen/config.example.yaml` |
+| [`histossl`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/histossl/README.md) | Self-supervised (continued) pretraining of pathology foundation models | DINOv2 (DINO + iBOT + KoLeo / KDE, incl. the OpenMidnight recipe), teacher-JEPA, LeJEPA; full, last-N or LoRA ([peft](https://github.com/huggingface/peft)) adaptation; linear, kNN and dense probes | `histossl/configs/*.example.yaml` |
+| [`pathoclip`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathoclip/README.md) | Image-text contrastive fine-tuning on pathology captions, for zero-shot tile classification and image-text retrieval | [transformers](https://github.com/huggingface/transformers) SigLIP 2 (base, so400m) with its sigmoid loss, LoRA ([peft](https://github.com/huggingface/peft)) or full, on one or both towers; or a frozen `pathofm` image tower (LiT) with cached embeddings; ARCH data | `pathoclip/configs/*.example.yaml` |
+| [`pathovlm`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathovlm/README.md) | VLM fine-tuning and post-training for pathology VQA | [transformers](https://github.com/huggingface/transformers) Qwen3-VL and SmolVLM2 with LoRA ([peft](https://github.com/huggingface/peft)); [TRL](https://github.com/huggingface/trl) stages: SFT, DPO / MPO, KTO, GRPO / GSPO, RLOO, on-policy distillation, online DPO; logged like the other modules; PathVQA data | `pathovlm/configs/*.example.yaml` |
 
 ## Helper modules
 
@@ -170,10 +171,10 @@ These support the trainable modules and have no training of their own.
 
 | Module | What it provides |
 |---|---|
-| [`dataloader`](src/pathotrain/dataloader/README.md) | PyTorch datasets for slides and tiles: segmentation (GeoJSON masks), detection, classification (class folders or CSV), unlabelled tiles with multi-crop views, paired tiles, VQA image-question-answer rows (with a PathVQA converter); tile export to disk; augmentation (HED / HSV stain jitter, flips, rotations, blur, JPEG, RandAugment) |
+| [`dataloader`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/dataloader/README.md) | PyTorch datasets for slides and tiles: segmentation (GeoJSON masks), detection, classification (class folders or CSV), unlabelled tiles with multi-crop views, paired tiles, VQA image-question-answer rows (with a PathVQA converter); tile export to disk; augmentation (HED / HSV stain jitter, flips, rotations, blur, JPEG, RandAugment) |
 | `engine` | The trainer all tasks share: `Task` contract, `Trainer` on Lightning Fabric (devices, DDP, mixed precision, gradient accumulation and clipping), `ModelCheckpoint` / `EarlyStopping` callbacks, MLflow and CSV loggers, warmup-cosine schedule, Optuna `sweep`, YAML config loading |
-| [`pathofm`](src/pathotrain/pathofm/README.md) | Pathology foundation models, and SAM 3's image encoder, as frozen or trainable backbones, with their model-card preprocessing and tile / dense embeddings (see below) |
-| [`registration`](src/pathotrain/registration/README.md) | Rigid alignment of a non-H&E slide (IHC, special stain) to its H&E slide, with an overlay check; feeds paired tiles to `pathogen` |
+| [`pathofm`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/pathofm/README.md) | Pathology foundation models, and SAM 3's image encoder, as frozen or trainable backbones, with their model-card preprocessing and tile / dense embeddings (see below) |
+| [`registration`](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/registration/README.md) | Rigid alignment of a non-H&E slide (IHC, special stain) to its H&E slide, with an overlay check; feeds paired tiles to `pathogen` |
 | `experiment.py` | The plumbing behind every config-driven `train` / `eval` / `export` command: `start` (copy the config, start `train.log`, seed), `fit` (wire trainer, callbacks, loggers and data loaders from the config), `evaluate` / `log_eval`, `export_onnx` (ONNX graph with its preprocessing metadata), `register_onnx` and `register_folder` (MLflow model registry), and config `normalisation` presets |
 
 ### Foundation models in `pathofm`
@@ -216,4 +217,4 @@ before importing pathotrain), that setup is left untouched.
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](https://github.com/twpkevin06222/pathotrain/blob/main/LICENSE).

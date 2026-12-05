@@ -8,6 +8,32 @@ authors = [
     { name = "twpkevin06222", email = "tengwaipokevin@gmail.com" }
 ]
 requires-python = ">=3.12"
+keywords = [
+    "pathology",
+    "computational-pathology",
+    "whole-slide-image",
+    "wsi",
+    "deep-learning",
+    "segmentation",
+    "foundation-models",
+    "self-supervised-learning",
+    "sam3",
+    "vision-language-models",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Typing :: Typed",
+]
 dependencies = [
     "dynamic-network-architectures>=0.4.4",
     "lightning-fabric>=2.6.6",
@@ -16,7 +42,7 @@ dependencies = [
     "numpy>=2.4.6",
     "nvidia-ml-py>=13.615.71",
     "optuna>=5.0.0",
-    "patchology>=0.1.0",
+    "patchology>=0.1.1",
     "pillow>=10.0",
     "psutil>=7.2.2",
     "pyyaml>=6.0",
@@ -54,6 +80,12 @@ all = [
     "pathotrain[detection,export,histossl,pathogen,pathovlm]",
 ]
 
+[project.urls]
+Homepage = "https://github.com/twpkevin06222/pathotrain"
+Source = "https://github.com/twpkevin06222/pathotrain"
+Issues = "https://github.com/twpkevin06222/pathotrain/issues"
+Changelog = "https://github.com/twpkevin06222/pathotrain/blob/main/CHANGELOG.md"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -67,3 +99,16 @@ torchvision = { index = "pytorch-cu130" }
 name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
 explicit = true
+
+[tool.hatch.build]
+exclude = ["figures/"]  # README figures are served from GitHub
+
+[dependency-groups]
+dev = ["pytest", "ruff>=0.17.1"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint.isort]
+known-first-party = ["patchology", "pathotrain", "pathoinfer"]
