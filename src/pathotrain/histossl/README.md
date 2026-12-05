@@ -231,7 +231,7 @@ features, scored by mIoU.
 
 ```bash
 python -m pathotrain.histossl.eval.dense_probe midnight-12k \
-    --train tiger224/train --test tiger224/val
+    --train tiles224/train --test tiles224/val
 ```
 
 - Data: folders written by `pathotrain.dataloader.export_segmentation_tiles`,
@@ -247,7 +247,7 @@ python -m pathotrain.histossl.eval.dense_probe midnight-12k \
 - During training: `eval.dense_train` and `eval.dense_test` add it to the
   probe; `checkpoint.monitor` may be a `dense/` metric.
 
-Baselines on TIGER (breast cancer, TCGA; 224 px at 0.5 µm/px, tiles at least
+Baselines on a breast cancer tissue segmentation set (224 px at 0.5 µm/px, tiles at least
 80% annotated; 97 train / 25 test slides, 7891 / 2076 tiles), exported with
 `class_map` 1 invasive tumour, 2 tumour-associated stroma, 3 in-situ tumour,
 4 healthy glands, 5 necrosis, 6 inflamed stroma, 7 rest (0: unannotated

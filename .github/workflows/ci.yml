@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_call: # release.yml runs this before publishing
+
+permissions:
+  contents: read
+
+env:
+  HF_HUB_OFFLINE: "1" # tests that need Hugging Face weights skip without a cache
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # A pinned ruff, so a new ruff release cannot change the formatting check.
+      - run: uvx ruff@0.17.1 check .
+      - run: uvx ruff@0.17.1 format --check .
+
+  # Install the built wheel with every extra the way users will (pip, CPU torch on
+  # the runner), then run the tests against it, not src/.
+  test:
+    name: test (pip wheel install, Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build --wheel --out-dir dist
+      - run: |
+          python -m venv /tmp/env
+          /tmp/env/bin/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          /tmp/env/bin/python -m pip install "$(ls dist/*.whl)[all]" pytest
+      - name: Run the tests against the installed wheel
+        run: |
+          /tmp/env/bin/python -c "import pathotrain; assert 'site-packages' in pathotrain.__file__, pathotrain.__file__"
+          /tmp/env/bin/python -m pytest -q -rs

@@ -17,7 +17,7 @@ the other modules.
 > model. Next: quantized exports.
 
 ```bash
-pip install -e ".[pathovlm]"   # trl (pinned), peft, num2words (SmolVLM's processor needs it)
+pip install "pathotrain[pathovlm]"   # trl (pinned), peft, num2words (SmolVLM's processor needs it)
 ```
 
 ## Models

@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to pathotrain are listed here. Versions follow
+[Semantic Versioning](https://semver.org/): before 1.0.0, a minor release
+(0.2.0) may contain breaking changes and a patch release (0.1.1) contains
+fixes only.
+
+## 0.1.0
+
+First public release. Requires Python 3.12+ and patchology 0.1.1+; tested on
+Python 3.12 and 3.13 on Linux. An NVIDIA GPU is expected for training.
+
+### Training
+
+- One YAML config per run on a shared Lightning Fabric trainer (`engine`): one
+  or more GPUs, mixed precision, checkpoints, early stopping, MLflow and CSV
+  logs, and Optuna sweeps (`experiment`).
+- `segmentation`: tissue / region segmentation from GeoJSON annotations with
+  segmentation_models_pytorch, nnU-Net networks, or `pathofm` encoders.
+- `cellseg`: nucleus segmentation and typing (semantic, HoVer-Net style
+  instance, CellViT++ classifier, zero-shot SAM 3 from text prompts).
+- `pathosam`: SAM 3 interactive (click / box), example-box and text-prompt
+  segmentation: zero-shot baselines, fine-tuning, and export of one serving
+  folder with a model card pathoinfer accepts.
+- `pathocls`: tile classification with a linear probe or fine-tuned
+  foundation model.
+- `detection` (extra): cell / object detection with RF-DETR.
+- `pathogen` (extra): virtual staining from registered tile pairs (latent
+  diffusion, or SiT with rectified flow and REPA).
+- `histossl` (extra): self-supervised continued pretraining of pathology
+  foundation models (DINOv2, teacher-JEPA, LeJEPA), with linear, kNN and
+  dense probes.
+- `pathoclip`: image-text contrastive fine-tuning (SigLIP 2, or LiT on a
+  frozen `pathofm` tower).
+- `pathovlm` (extra): VLM fine-tuning and post-training for pathology VQA
+  (Qwen3-VL, SmolVLM2; SFT, DPO / MPO, KTO, GRPO / GSPO, RLOO, distillation,
+  online DPO).
+
+### Building blocks
+
+- `dataloader`: PyTorch datasets for slides and tiles, tile export, and stain
+  and geometric augmentation.
+- `pathofm`: pathology foundation models (Midnight, OpenMidnight) and SAM 3's
+  image encoder as frozen or trainable backbones, with their preprocessing.
+- `registration`: rigid alignment of a non-H&E slide to its H&E slide.
+
+### Export
+
+- Trained models export to ONNX (`export` extra), or to Hugging Face
+  safetensors for the image-text and vision-language models, for inference
+  with pathoinfer.
