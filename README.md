@@ -69,9 +69,9 @@ access on its Hugging Face page and log in with `hf auth login`.
 
 ## Getting started
 
-### System design
+### Architecture
 
-![pathotrain system design: slides and annotations are tiled by patchology, loaded and augmented by pathotrain.dataloader, trained by the task modules on the shared engine, and exported as checkpoints, ONNX or safetensors for inference](https://raw.githubusercontent.com/twpkevin06222/pathotrain/main/figures/pathotrain_systemdesign.png)
+![pathotrain architecture: slides and annotations are tiled by patchology, loaded and augmented by pathotrain.dataloader, trained by the task modules on the shared engine, and exported as checkpoints, ONNX or safetensors for inference](https://raw.githubusercontent.com/twpkevin06222/pathotrain/main/figures/pathotrain_architecture.png)
 
 Slides and their annotations are tiled by patchology, loaded and augmented by
 `pathotrain.dataloader`, and trained by a task module on the shared engine.
