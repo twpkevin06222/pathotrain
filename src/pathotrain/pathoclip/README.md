@@ -55,7 +55,9 @@ python -m pathotrain.pathoclip.train config.yaml --resume runs/<name>/checkpoint
 - **Adaptation:** LoRA (default rank 16 on the attention projections of both
   towers' blocks; `fc1` / `fc2` optional) with the logit scale and bias
   trained, or `full` fine-tuning. LoRA checkpoints keep only the trained
-  weights.
+  weights. `dora: true` trains DoRA adapters instead, at about twice the step
+  time (see the
+  [histossl notes](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/histossl/README.md)).
 - **Frozen pathology image tower (LiT, Zhai et al. 2022):** `model.image:
   midnight-12k` (any `pathofm` model) with `adaptation.towers: [text]`. The image
   embedding is the backbone's CLS + mean patch token through a trained linear
