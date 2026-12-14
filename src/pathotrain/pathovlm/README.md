@@ -184,7 +184,10 @@ LoRA fine-tuning with TRL's `SFTTrainer` (`trl==1.17.1`, pinned): the
 answer-only loss of the collator above, adapters on the language model's linear
 layers (`q/k/v/o_proj`, `gate/up/down_proj`, chosen by full module name, so the
 vision tower stays frozen even where it has layers of the same names), bf16 on
-GPU with gradient checkpointing. Example configs: `configs/qwen3-vl-2b.example.yaml`,
+GPU with gradient checkpointing. `adaptation.dora: true` trains DoRA adapters
+instead, at about twice the step time and with more memory (see the
+[histossl notes](https://github.com/twpkevin06222/pathotrain/blob/main/src/pathotrain/histossl/README.md)).
+Example configs: `configs/qwen3-vl-2b.example.yaml`,
 `configs/qwen3-vl-4b.example.yaml`.
 
 - **Like every pathotrain run:** the YAML is checked first (unknown keys and

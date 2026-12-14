@@ -47,7 +47,12 @@ mask_fn = functools.partial(block_mask, ratio=(0.1, 0.5))  # for MultiCropTransf
   from-scratch ViTs have). `targets: [...]` picks fewer; targets the model lacks
   are an error, and checkpoints record the layers adapted. `alpha` defaults to
   the rank. `dora: true` makes the adapters DoRA (also in `segmentation`,
-  `cellseg`, `pathoclip` and `pathovlm` adaptation configs).
+  `cellseg`, `pathoclip` and `pathovlm` adaptation configs). DoRA training
+  steps take about twice as long as LoRA's and use more memory (on an RTX
+  5090, bf16, gradient checkpointing, rank 16: 2-2.3x the step time, 10-45%
+  more peak memory, ViT-S to ViT-g), because peft recomputes the weight norms
+  in every forward pass, and checkpointing runs that pass again. Merged exports
+  run as fast as LoRA's.
 - `param_groups`: AdamW groups over trainable weights, no weight decay on
   biases, norms, LayerScale and the CLS / mask / position tokens; optional
   layer-wise learning-rate decay.
