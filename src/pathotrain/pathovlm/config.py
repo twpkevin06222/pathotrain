@@ -34,6 +34,7 @@ class Adaptation:
     alpha: int = 32
     dropout: float = 0.05
     targets: tuple[str, ...] = LORA_TARGETS  # linear layers of the language model only
+    dora: bool = False  # DoRA adapters
 
 
 @dataclass(frozen=True)

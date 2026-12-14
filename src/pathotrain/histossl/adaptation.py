@@ -5,7 +5,9 @@
 - ``last_n``: the last ``n`` transformer blocks and the final LayerNorm.
 - ``lora``: low-rank adapters on ``targets`` (peft, Hu et al. 2021), by default
   every linear layer of every block (attention and MLP); the base weights stay
-  frozen, and ``model.disable_adapter()`` runs the base model.
+  frozen, and ``model.disable_adapter()`` runs the base model. ``dora=True`` makes
+  them DoRA (Liu et al. 2024): LoRA on the weights' direction plus a trained magnitude
+  per output channel.
 
 Dinov2 linear layers (transformers 5) per block: ``q_proj``, ``k_proj``,
 ``v_proj`` and ``o_proj`` in attention; in the MLP ``fc1`` and ``fc2``, or with a
@@ -63,12 +65,14 @@ def apply_adaptation(
     alpha: float | None = None,
     dropout: float = 0.0,
     targets: Sequence[str] | None = None,
+    dora: bool = False,
 ) -> nn.Module:
     """Set which weights of ``model`` train, as ``type`` says, and return the model
     to train: ``model`` itself, or for ``lora`` a peft ``PeftModel`` around it.
     ``targets`` defaults to every linear layer of the blocks (:func:`block_linears`:
     for Midnight the attention q, k, v and output projections and the SwiGLU MLP's
-    gate, up and down projections); ``alpha`` defaults to ``rank`` (adapter scale 1).
+    gate, up and down projections); ``alpha`` defaults to ``rank`` (adapter scale 1);
+    ``dora`` makes the adapters DoRA.
 
     Raises:
         ValueError: Unknown ``type``, ``n`` outside 1..depth, ``rank < 1`` or a
@@ -77,7 +81,7 @@ def apply_adaptation(
     if type not in ADAPTATIONS:
         raise ValueError(f"adaptation must be one of {ADAPTATIONS}, got {type!r}")
     if type == "lora":
-        return _lora(model, rank, alpha, dropout, targets)
+        return _lora(model, rank, alpha, dropout, targets, dora)
     model.requires_grad_(type == "full")
     if type == "last_n":
         depth = len(model.encoder.layer)
@@ -88,7 +92,7 @@ def apply_adaptation(
     return model
 
 
-def _lora(model, rank, alpha, dropout, targets) -> nn.Module:
+def _lora(model, rank, alpha, dropout, targets, dora) -> nn.Module:
     try:
         from peft import LoraConfig, get_peft_model
     except ImportError as e:
@@ -107,7 +111,11 @@ def _lora(model, rank, alpha, dropout, targets) -> nn.Module:
             f"its blocks have {present}"
         )
     config = LoraConfig(
-        r=rank, lora_alpha=alpha or rank, lora_dropout=dropout, target_modules=list(targets)
+        r=rank,
+        lora_alpha=alpha or rank,
+        lora_dropout=dropout,
+        target_modules=list(targets),
+        use_dora=dora,
     )
     return get_peft_model(model, config)
 

@@ -37,6 +37,7 @@ class Adaptation:
     dropout: float = 0.05
     targets: tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "out_proj")
     towers: tuple[str, ...] = ("vision", "text")  # the others stay frozen, e.g. [text]: LiT
+    dora: bool = False  # lora only: DoRA adapters
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,8 @@ def validate(cfg: dict) -> CLIPConfig:
         unknown = sorted(set(adaptation.targets) - set(LORA_TARGETS))
         if unknown or not adaptation.targets:
             errors.append(f"adaptation.targets must be a non-empty subset of {LORA_TARGETS}")
+        if adaptation.dora and adaptation.type != "lora":
+            errors.append(f"adaptation.dora is for lora, not {adaptation.type!r}")
         if not adaptation.towers or set(adaptation.towers) - set(TOWERS):
             errors.append(f"adaptation.towers must be a non-empty subset of {sorted(TOWERS)}")
     if data is not None:

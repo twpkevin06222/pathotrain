@@ -227,12 +227,13 @@ def test_arch_export_keeps_a_figures_panels_in_one_split(tmp_path):
     assert splits["train"][0]["image"].size == (8, 8)  # paths resolve from the output folder
 
 
-@pytest.mark.parametrize("kind", ["lora", "full"])
+@pytest.mark.parametrize("kind", ["lora", "dora", "full"])
 def test_text_only_adaptation_keeps_the_image_tower(tmp_path, kind, monkeypatch):
     model, processor = _tiny_siglip()
     monkeypatch.setattr(clip_train, "load_clip", lambda name: (model, processor))
     cfg = _cfg(tmp_path)
-    cfg = {**cfg, "adaptation": {**cfg["adaptation"], "type": kind, "towers": ["text"]}}
+    dora = {"type": "lora", "dora": True} if kind == "dora" else {"type": kind}
+    cfg = {**cfg, "adaptation": {**cfg["adaptation"], **dora, "towers": ["text"]}}
     cfg = {**cfg, "trainer": {**cfg["trainer"], "max_epochs": 1}}
     cfg.pop("eval")
     before = {k: v.clone() for k, v in model.vision_model.state_dict().items()}
@@ -240,14 +241,17 @@ def test_text_only_adaptation_keeps_the_image_tower(tmp_path, kind, monkeypatch)
     clip_train.train(cfg)
 
     ckpt = torch.load(tmp_path / "run/checkpoints/last.ckpt", weights_only=True)
-    trained = [k for k, v in ckpt["model"].items() if "lora_" in k] if kind == "lora" else []
+    trained = [k for k, v in ckpt["model"].items() if "lora_" in k] if kind != "full" else []
     assert all("text_model" in k for k in trained)
+    assert any("lora_magnitude_vector" in k for k in trained) == (kind == "dora")
     after = model.vision_model.state_dict()
     assert all(torch.equal(before[k], after[k]) for k in before)
     assert not any(p.requires_grad for p in model.vision_model.parameters())
     assert ckpt["provenance"]["adaptation"]["towers"] == ["text"]
     with pytest.raises(ConfigError, match="adaptation.towers"):
         validate({**cfg, "adaptation": {"towers": ["audio"]}})
+    with pytest.raises(ConfigError, match="dora is for lora"):
+        validate({**cfg, "adaptation": {"type": "full", "dora": True}})
 
 
 def test_locked_image_tower_trains_text_and_projection_on_cached_features(tmp_path, monkeypatch):

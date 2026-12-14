@@ -157,7 +157,11 @@ def provenance(ssl: SSLConfig, task: SSLTask) -> dict:
         "adaptation": {
             "type": ad.type,
             **({"n": ad.n} if ad.type == "last_n" else {}),
-            **({"rank": ad.rank, "targets": _lora_targets(task)} if ad.type == "lora" else {}),
+            **(
+                {"rank": ad.rank, "targets": _lora_targets(task), "dora": ad.dora}
+                if ad.type == "lora"
+                else {}
+            ),
         },
         "method": ssl.method.name,
         "git_commit": experiment.git_commit(),

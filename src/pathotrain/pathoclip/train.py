@@ -74,7 +74,11 @@ def adapt(model: nn.Module, a: Adaptation) -> nn.Module:
     towers = "|".join(TOWERS[t] for t in a.towers)
     pattern = rf".*({towers})\.encoder\.layers\.\d+\.(self_attn|mlp)\.({'|'.join(a.targets)})"
     config = LoraConfig(
-        r=a.rank, lora_alpha=a.alpha, lora_dropout=a.dropout, target_modules=pattern
+        r=a.rank,
+        lora_alpha=a.alpha,
+        lora_dropout=a.dropout,
+        target_modules=pattern,
+        use_dora=a.dora,
     )
     model = get_peft_model(model, config)
     for name, p in model.named_parameters():

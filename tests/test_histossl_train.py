@@ -184,7 +184,7 @@ def test_train_probes_checkpoints_and_reloads(tmp_path, monkeypatch):
     p = best["provenance"]
     assert p["backbone"].startswith("midnight-12k@") and p["method"] == "teacher_jepa"
     every_linear = ["fc1", "fc2", "k_proj", "o_proj", "q_proj", "v_proj"]  # the default
-    assert p["adaptation"] == {"type": "lora", "rank": 4, "targets": every_linear}
+    assert p["adaptation"] == {"type": "lora", "rank": 4, "targets": every_linear, "dora": False}
     assert p["input_size"] == 56 and p["normalisation"]["mean"] == [0.5] * 3 and p["git_commit"]
     assert p["dtype"] == "float32"
     assert best["monitor"] == "probe/balanced_acc"
@@ -467,6 +467,7 @@ def test_lejepa_config_rules(tmp_path):
     for bad, needle in (
         ({"adaptation": {"type": "lora"}}, "needs pretrained weights"),
         ({**midnight, "adaptation": {"type": "frozen"}}, "adaptation.type in"),  # nothing trains
+        ({**midnight, "adaptation": {"type": "full", "dora": True}}, "dora is for lora"),
         ({"masking": {"type": "block"}}, "takes no masking"),
         ({"teacher": {"type": "frozen"}}, "teacher.type in ['none']"),
     ):

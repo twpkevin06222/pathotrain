@@ -111,6 +111,36 @@ def test_lora_trains_adapters_and_disables_to_the_base():
         apply_adaptation(_tiny(), "lora", rank=0)
 
 
+def test_dora_trains_a_magnitude_and_merges_into_a_plain_model(tmp_path):
+    pytest.importorskip("peft")
+    from pathotrain.histossl.adaptation import merge_and_export
+
+    torch.manual_seed(0)
+    base = _tiny()
+    x = torch.rand(2, 3, 28, 28)
+    with torch.no_grad():
+        expected = tokens(base.eval(), x)[1]
+    model = apply_adaptation(base, "lora", rank=4, targets=["q_proj", "fc1"], dora=True)
+    trainable = _trainable(model)
+    assert any("lora_magnitude_vector" in n for n in trainable)
+    assert all("lora_" in n for n in trainable)
+    for name, p in model.named_parameters():
+        if "lora_B" in name:
+            p.data.normal_()
+    model.train()
+    tokens(model, x)[1].sum().backward()
+    assert all(p.grad is not None for n, p in model.named_parameters() if p.requires_grad)
+    model.eval()
+    with torch.no_grad():
+        want = tokens(model, x)[1]
+        assert not torch.allclose(want, expected, atol=1e-4)
+        with model.disable_adapter():
+            assert torch.allclose(tokens(model, x)[1], expected, atol=1e-5)
+    plain = Dinov2Model.from_pretrained(merge_and_export(model, tmp_path / "out")).eval()
+    with torch.no_grad():
+        assert torch.allclose(tokens(plain, x)[1], want, atol=1e-4)
+
+
 def test_backbone_carries_its_preprocessing(tmp_path):
     pytest.importorskip("peft")
     from pathotrain.histossl import preprocessing

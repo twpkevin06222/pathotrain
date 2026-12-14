@@ -46,7 +46,8 @@ mask_fn = functools.partial(block_mask, ratio=(0.1, 0.5))  # for MultiCropTransf
   `gate_proj`, `up_proj`, `down_proj` (`fc1`, `fc2` for a plain MLP, as the
   from-scratch ViTs have). `targets: [...]` picks fewer; targets the model lacks
   are an error, and checkpoints record the layers adapted. `alpha` defaults to
-  the rank.
+  the rank. `dora: true` makes the adapters DoRA (also in `segmentation`,
+  `cellseg`, `pathoclip` and `pathovlm` adaptation configs).
 - `param_groups`: AdamW groups over trainable weights, no weight decay on
   biases, norms, LayerScale and the CLS / mask / position tokens; optional
   layer-wise learning-rate decay.
