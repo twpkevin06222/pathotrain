@@ -164,7 +164,9 @@ def build(cfg, ssl, probe=None) -> TeacherJEPATask:
             teacher = build_backbone(
                 "pretrained", teacher_id, None, False, bb.dtype, ssl.crops.global_size
             )
-    student = apply_adaptation(backbone, ad.type, ad.n, ad.rank, ad.alpha, ad.dropout, ad.targets)
+    student = apply_adaptation(
+        backbone, ad.type, ad.n, ad.rank, ad.alpha, ad.dropout, ad.targets, ad.dora
+    )
     predictor = Predictor(backbone.config.hidden_size, **params)
     m = ssl.masking
     return TeacherJEPATask(

@@ -5,6 +5,12 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
+## Unreleased
+
+- `adaptation.dora: true` trains DoRA adapters instead of plain LoRA in
+  `histossl`, `segmentation`, `cellseg`, `pathoclip` and `pathovlm`; exports
+  merge them like LoRA.
+
 ## 0.1.0
 
 First public release. Requires Python 3.12+ and patchology 0.1.1+; tested on

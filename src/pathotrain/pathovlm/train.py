@@ -217,6 +217,7 @@ def provenance(c: VLMConfig, targets: list[str]) -> dict:
             "alpha": c.adaptation.alpha,
             "dropout": c.adaptation.dropout,
             "targets": list(c.adaptation.targets),
+            "dora": c.adaptation.dora,
             "modules": len(targets),
         },
         "prompt": {"system": c.prompt.system, "instruction": c.prompt.instruction},
@@ -248,6 +249,7 @@ def train(cfg: dict, resume: str | Path | None = None) -> dict:
         lora_alpha=c.adaptation.alpha,
         lora_dropout=c.adaptation.dropout,
         target_modules=targets,
+        use_dora=c.adaptation.dora,
         task_type="CAUSAL_LM",
     )
 

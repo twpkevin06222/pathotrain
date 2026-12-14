@@ -85,6 +85,7 @@ class Adaptation:
     alpha: float | None = None
     dropout: float = 0.0
     targets: tuple[str, ...] | None = None  # every linear layer of the blocks
+    dora: bool = False  # lora only: DoRA adapters
 
 
 @dataclass(frozen=True)
@@ -218,6 +219,8 @@ def validate(cfg: dict) -> SSLConfig:
             )
         if adaptation.type == "last_n" and (adaptation.n is None or adaptation.n < 1):
             errors.append(f"adaptation last_n needs n >= 1, got {adaptation.n}")
+        if adaptation.dora and adaptation.type != "lora":
+            errors.append(f"adaptation.dora is for lora, not {adaptation.type!r}")
         if adaptation.type == "lora":
             if adaptation.rank < 1:
                 errors.append(f"adaptation.rank must be >= 1, got {adaptation.rank}")

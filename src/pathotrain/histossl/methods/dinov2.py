@@ -364,7 +364,9 @@ def build(cfg, ssl, probe=None) -> DINOv2Task:
     backbone = build_backbone(
         bb.init, bb.id, bb.arch, bb.grad_checkpointing, bb.dtype, ssl.crops.global_size
     )
-    student = apply_adaptation(backbone, ad.type, ad.n, ad.rank, ad.alpha, ad.dropout, ad.targets)
+    student = apply_adaptation(
+        backbone, ad.type, ad.n, ad.rank, ad.alpha, ad.dropout, ad.targets, ad.dora
+    )
     dim = backbone.config.hidden_size
     model = DINOv2Model(
         student, DINOHead(dim, **head), DINOHead(dim, **head | ibot) if separate else None
