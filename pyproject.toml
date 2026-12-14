@@ -1,6 +1,6 @@
 [project]
 name = "pathotrain"
-version = "0.1.0"
+version = "0.1.1"
 description = "Training on whole slide images, built on patchology."
 readme = "README.md"
 license = "Apache-2.0"
