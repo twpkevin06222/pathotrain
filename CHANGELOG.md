@@ -14,6 +14,8 @@ fixes only.
 - Fixed: model cards of slide-trained `segmentation` and `detection` models said
   `icc: true` when the config set no `color`, though training ran without ICC.
   Re-export such models.
+- Fixed: the `detection` extra now requires torch < 2.16, which removed an API
+  that the pinned rfdetr calls on import.
 
 ## 0.1.1
 
