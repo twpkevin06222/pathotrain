@@ -105,6 +105,7 @@ data:
   class_map: {class01: 0, class02: 1}              # the rest goes to DetectionTileGenerator
   roi_class: roi
   min_box_visibility: 0.6
+  color: {icc: false, stain_normalization: null}   # optional, slides only
   train: {slides: [data/train/slides], annotations: [data/train/geojson], tiling: {tile_size: 384, tile_mpp: 0.5}}
   val: {root: tiles/valid}                         # or a COCO folder from export_detection_tiles
 ```
@@ -112,6 +113,10 @@ data:
 - The config is copied to `output_dir/config.yaml`, uploaded to the MLflow run,
   logged as flat params and stored in both checkpoints. A changed config for
   the same `output_dir` is refused unless resuming.
+- `data.color` sets ICC conversion and Macenko stain normalisation for tiles read from
+  slides, both off by default; see
+  [Colour](../segmentation/README.md#colour) in the segmentation README. A COCO folder
+  ignores it, so export its tiles with the same settings.
 - `checkpoint` and `early_stopping` monitor `val/map` by default.
 - `model.num_classes` must match the classes of each split (`class_map` labels,
   or a COCO folder's categories); a mismatch fails before training.
@@ -172,10 +177,11 @@ Whole slides: tile at the size and µm/px the model trained on, and run the
 above on each tile:
 
 ```python
-from patchology import TileGenerator, TilingConfig
+from patchology import ColorConfig, TileGenerator, TilingConfig
 
 tiling = TilingConfig(**cfg["data"]["train"]["tiling"])
-for (x0, y0), tile in TileGenerator("slide.tif", tiling=tiling):
+color = ColorConfig(**cfg["data"].get("color", {}))
+for (x0, y0), tile in TileGenerator("slide.tif", tiling=tiling, color=color):
     ...  # (x0, y0): the tile's top-left corner in level-0 slide pixels
 ```
 

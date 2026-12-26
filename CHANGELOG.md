@@ -5,6 +5,18 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
+## 0.1.2
+
+- Fixed: `color` in a slide-tiling config (e.g. `data.color: {icc: true}`)
+  crashed `segmentation`, `detection` and `histossl`; it now sets patchology's
+  `ColorConfig`. The example configs list its ICC and stain normalisation
+  settings.
+- Fixed: model cards of slide-trained `segmentation` and `detection` models said
+  `icc: true` when the config set no `color`, though training ran without ICC.
+  Re-export such models.
+- Fixed: the `detection` extra now requires torch < 2.16, which removed an API
+  that the pinned rfdetr calls on import.
+
 ## 0.1.1
 
 - `adaptation.dora: true` trains DoRA adapters instead of plain LoRA in

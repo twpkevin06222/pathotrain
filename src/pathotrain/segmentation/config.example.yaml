@@ -113,6 +113,13 @@ data:
   object_mask_overlap: 0.2  # keep a tile if annotations cover this fraction of it
   roi_class: null           # e.g. roi: objects outlining the annotated region;
                             # mask pixels outside it become ignore_index
+  color:                    # slides only; keep the same for train, val and inference
+    icc: false                    # convert tiles to sRGB by the slide's ICC profile
+    stain_normalization: null     # or macenko (H&E only); pathoinfer does not apply it
+    # stain_target: stains.json   # macenko target: an image, or a .json from
+                                  # patchology.utilities.estimate_stains (run it with the
+                                  # same icc setting); default: the classic reference stains
+    stain_sample_tiles: 64        # tiles per slide its own stains are estimated from
   # backend: openslide      # or fastslide (see loader.multiprocessing_context)
   # Per split: lists of slide and GeoJSON directories, matched by file stem. Any
   # option above may also be set in a split, overriding the shared value for it.

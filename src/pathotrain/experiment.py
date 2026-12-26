@@ -14,7 +14,7 @@ from loguru import logger
 from torch import nn
 from torch.utils.data import DataLoader, Dataset, Sampler
 
-from patchology import TilingConfig
+from patchology import ColorConfig, TilingConfig
 from pathotrain.dataloader.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from pathotrain.engine import (
     CSVLogger,
@@ -381,8 +381,8 @@ def model_card(
         if mpp is not None and mpp != trained_mpp:
             raise ValueError(f"the model trained at {trained_mpp} mpp; got mpp={mpp}")
         mpp = trained_mpp
-        color = cfg["data"].get("color") or {}
-        trained_icc = color.get("icc", True) if isinstance(color, dict) else color.icc
+        color = train.get("color", cfg["data"].get("color"))  # a split overrides the shared value
+        trained_icc = ColorConfig(**(color or {})).icc
         if icc is not None and icc != trained_icc:
             raise ValueError(f"the model trained with icc={trained_icc}; got icc={icc}")
         icc = trained_icc

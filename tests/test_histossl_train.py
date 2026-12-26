@@ -11,6 +11,7 @@ pytest.importorskip("peft")
 
 from pathotrain.histossl import config as ssl_config
 from pathotrain.histossl import preprocessing
+from pathotrain.histossl import train as train_module
 from pathotrain.histossl.config import ConfigError, validate
 from pathotrain.histossl.methods import teacher_jepa
 from pathotrain.histossl.train import build_task, load_backbone, train
@@ -88,6 +89,29 @@ def test_example_config_is_valid():
     ssl = validate(cfg)
     assert ssl.method.name == "teacher_jepa" and ssl.adaptation.type == "lora"
     TrainerConfig(**cfg["trainer"])
+
+
+def test_example_configs_share_default_color_options():
+    from importlib.resources import files
+
+    from patchology import ColorConfig
+    from pathotrain.engine import load_config
+
+    paths = [p for p in (files("pathotrain.histossl") / "configs").iterdir() if p.suffix == ".yaml"]
+    assert paths
+    for path in paths:
+        data = load_config(path)["data"]
+        assert data["train"]["color"] == data["val"]["color"]
+        assert ColorConfig(**data["train"]["color"]) == ColorConfig()
+
+
+def test_slide_splits_take_color_options(monkeypatch):
+    monkeypatch.setattr(
+        train_module, "UnlabelledSlideDataset", lambda slides, transform, **kwargs: kwargs
+    )
+    data = {"train": {"slides": ["t"], "color": {"icc": True}}, "val": {"slides": ["v"]}}
+    seen = {split: train_module._tiles({"data": data}, split, None) for split in data}
+    assert seen["train"]["color"].icc is True and seen["val"]["color"].icc is False
 
 
 def test_validate_lists_every_invalid_combination(tmp_path):

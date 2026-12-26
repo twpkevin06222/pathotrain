@@ -1,6 +1,6 @@
 [project]
 name = "pathotrain"
-version = "0.1.1"
+version = "0.1.2"
 description = "Training on whole slide images, built on patchology."
 readme = "README.md"
 license = "Apache-2.0"
@@ -59,6 +59,7 @@ dependencies = [
 detection = [
     "pycocotools>=2.0.8",
     "rfdetr==1.11.2",
+    "torch<2.16",  # 2.16 removed torch.jit.script, which rfdetr 1.11.2 calls on import
     "torch-hungarian==0.1.0rc0",
 ]
 export = [

@@ -57,9 +57,17 @@ data:
   train:
     slides: [data/train/slides]               # example; or tiles: [dir, ...]
     tiling: {tile_size: 224, tile_mpp: 0.5}
+    color: &color             # slides only; shared with val below
+      icc: false                  # convert tiles to sRGB by the slide's ICC profile
+      stain_normalization: null   # or macenko (H&E only)
+      # stain_target: stains.json # macenko target: an image, or a .json from
+                                  # patchology.utilities.estimate_stains (run it with the
+                                  # same icc setting); default: the classic reference stains
+      stain_sample_tiles: 64      # tiles per slide its own stains are estimated from
   val:
     slides: [data/val/slides]                 # example
     tiling: {tile_size: 224, tile_mpp: 0.5}
+    color: *color
     max_tiles: 1024
   samples_per_epoch: 32000                    # example
   crops:

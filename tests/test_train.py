@@ -175,7 +175,7 @@ def test_config_example_is_valid():
     import inspect
     from importlib.resources import files
 
-    from patchology import SegmentationTileGenerator, TileGenerator, TilingConfig
+    from patchology import ColorConfig, SegmentationTileGenerator, TileGenerator, TilingConfig
     from pathotrain.dataloader.augmentation import train_transform
     from pathotrain.engine import EarlyStopping, ModelCheckpoint, TrainerConfig, load_config
     from pathotrain.segmentation import SegmentationTask, build_model
@@ -190,6 +190,7 @@ def test_config_example_is_valid():
     train_transform(mean=mean, std=std, **cfg["augmentation"])
     for split in ("train", "val"):
         TilingConfig(**cfg["data"][split]["tiling"])
+    assert ColorConfig(**cfg["data"]["color"]) == ColorConfig()
     allowed = {
         *inspect.signature(SegmentationTileGenerator.__init__).parameters,
         *inspect.signature(TileGenerator.__init__).parameters,
@@ -222,12 +223,14 @@ def test_build_dataset_split_options_override_shared(monkeypatch):
     data = {
         "object_mask_overlap": 0.2,
         "negative_sampling": 0.1,
+        "color": {"icc": True},
         "train": {"slides": ["t"], "annotations": ["a"], "negative_sampling": 0.5},
-        "val": {"slides": ["v"], "annotations": ["a"]},
+        "val": {"slides": ["v"], "annotations": ["a"], "color": None},
     }
     for split in ("train", "val"):
         build_dataset({"data": data}, split, None)
     assert seen["t"]["negative_sampling"] == 0.5 and seen["v"]["negative_sampling"] == 0.1
+    assert seen["t"]["color"].icc is True and seen["v"]["color"].icc is False
     assert seen["t"]["object_mask_overlap"] == seen["v"]["object_mask_overlap"] == 0.2
 
 
@@ -309,7 +312,7 @@ def test_export_writes_a_pathoinfer_model_folder(tmp_path):
         "channel_order": "RGB",
         "layout": "NCHW",
         "dtype": "float32",
-        "icc": True,
+        "icc": False,  # patchology's default, as trained
         "normalisation": {
             "mean": [0.485, 0.456, 0.406],
             "std": [0.5, 0.5, 0.5],
@@ -359,6 +362,9 @@ def test_card_follows_the_training_config_and_refuses_contradictions(tmp_path):
     output = {"tensor": "logits", "activation": "logits", "n_classes": 2}
     card = model_card(cfg, "segmentation", 64, "m.onnx", output)
     assert card["input"]["icc"] is False and card["input"]["mpp"] == 0.5
+    cfg["data"]["train"]["color"] = {"icc": True}  # the train split's own value wins
+    assert model_card(cfg, "segmentation", 64, "m.onnx", output)["input"]["icc"] is True
+    del cfg["data"]["train"]["color"]
     with pytest.raises(ValueError, match="trained at 0.5 mpp"):
         model_card(cfg, "segmentation", 64, "m.onnx", output, mpp=1.0)
     with pytest.raises(ValueError, match="icc=False"):

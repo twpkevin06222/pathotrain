@@ -41,7 +41,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import Dataset
 
-from patchology import TilingConfig
+from patchology import ColorConfig, TilingConfig
 from pathotrain import experiment
 from pathotrain.dataloader import DetectionDataset, DetectionTileFolderDataset
 from pathotrain.dataloader.augmentation import eval_transform, train_transform
@@ -67,6 +67,7 @@ def build_dataset(cfg: dict, split: str, transform) -> Dataset:
             s["annotations"],
             transform=transform,
             tiling=TilingConfig(**s.get("tiling", {})),
+            color=ColorConfig(**(data.pop("color", None) or {})),
             **data,
         )
         num_classes = len(set(data["class_map"].values()))
