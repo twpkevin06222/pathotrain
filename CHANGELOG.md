@@ -13,7 +13,9 @@ fixes only.
   settings.
 - Fixed: model cards of slide-trained `segmentation` and `detection` models said
   `icc: true` when the config set no `color`, though training ran without ICC.
-  Re-export such models.
+  Re-export such models, unless they trained with a development version of
+  patchology from before 2026-11-09 (before 0.1.0), which converted by default:
+  their `icc: true` is correct, and a 0.1.2 export would say `false`.
 - Fixed: the `detection` extra now requires torch < 2.16, which removed an API
   that the pinned rfdetr calls on import.
 
