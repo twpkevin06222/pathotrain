@@ -39,7 +39,7 @@ from loguru import logger
 from torch import nn
 from torch.utils.data import Dataset, RandomSampler, Subset
 
-from patchology import TilingConfig
+from patchology import ColorConfig, TilingConfig
 from pathotrain import experiment
 from pathotrain.dataloader import (
     ClassTileDataset,
@@ -65,7 +65,10 @@ def _tiles(cfg: dict, split: str, transform) -> Dataset:
         dataset = UnlabelledTileFolderDataset(s["tiles"], transform)
     else:
         tiling = TilingConfig(**s.pop("tiling", {}))
-        dataset = UnlabelledSlideDataset(s.pop("slides"), transform, tiling=tiling, **s)
+        color = ColorConfig(**(s.pop("color", None) or {}))
+        dataset = UnlabelledSlideDataset(
+            s.pop("slides"), transform, tiling=tiling, color=color, **s
+        )
     if max_tiles is not None and len(dataset) > max_tiles:
         # Evenly spaced, so a capped val split still spans every slide.
         dataset = Subset(dataset, np.linspace(0, len(dataset) - 1, max_tiles).round().astype(int))

@@ -206,6 +206,7 @@ loader: {batch_size: 16, num_workers: 8}
 data:
   class_map: {tumor: 1, stroma: 2}             # the rest goes to SegmentationTileGenerator
   roi_class: roi
+  color: {icc: false, stain_normalization: null}  # optional, see Colour below
   train: {slides: [data/train/slides], annotations: [data/train/geojson], tiling: {tile_size: 512, tile_mpp: 0.5}}
   val: {slides: [data/val/slides], annotations: [data/val/geojson], tiling: {tile_size: 512, tile_mpp: 0.5}}
 ```
@@ -229,6 +230,32 @@ paired by file stem. Tiles of different sizes need `augmentation.crop`.
 - `val_loader` updates `loader`'s settings for validation and eval, e.g.
   `val_loader: {batch_size: 32}` (no gradients, so a larger batch fits; scores don't
   change) or `{batch_size: 1}` for val/test images of mixed sizes.
+
+#### Colour
+
+`data.color` sets patchology's `ColorConfig` for tiles read from slides. Everything is
+off by default.
+
+```yaml
+data:
+  color:
+    icc: true                     # convert tiles to sRGB by the slide's ICC profile
+    stain_normalization: macenko  # or null; H&E only
+    stain_target: stains.json     # optional; default: the classic reference stains
+    stain_sample_tiles: 64        # tiles per slide its own stains are estimated from
+```
+
+- ICC conversion runs first, then stain normalisation. Slides without an ICC profile
+  are not converted.
+- `stain_target` is a reference image, or a `.json` of your cohort's stains from
+  `python -m patchology.utilities.estimate_stains stains.json slides/` (add `--icc` when
+  training with `icc: true`).
+- Use the same settings for training, validation and inference. A `color` in a split
+  replaces the whole shared section for that split, e.g. to test robustness.
+- Tile folders ignore `color`: their colours are fixed when the tiles are exported (pass
+  `color=ColorConfig(...)` to the exporter).
+- pathoinfer applies ICC as the model card says, but has no stain normalisation, and the
+  card does not record it. Leave it off for models to be served there.
 
 ### Evaluation
 
@@ -275,10 +302,11 @@ Whole slides: tile at the size and µm/px the model trained on, and run the
 above on each tile:
 
 ```python
-from patchology import TileGenerator, TilingConfig
+from patchology import ColorConfig, TileGenerator, TilingConfig
 
 tiling = TilingConfig(**cfg["data"]["train"]["tiling"])
-for (x0, y0), tile in TileGenerator("slide.tif", tiling=tiling):
+color = ColorConfig(**cfg["data"].get("color", {}))
+for (x0, y0), tile in TileGenerator("slide.tif", tiling=tiling, color=color):
     ...  # (x0, y0): the tile's top-left corner in level-0 slide pixels
 ```
 
@@ -295,7 +323,7 @@ The output folder is a pathoinfer model folder: `model.onnx` plus `model_card.js
 (pathoinfer's ModelCard, also embedded under the `model_card` metadata key):
 
 - `input.mpp` and `input.icc` come from the training config (`tiling.tile_mpp`,
-  `data.color.icc`, default on). A model trained on tile folders has neither, so
+  `data.color.icc`, default off). A model trained on tile folders has neither, so
   `--mpp` and `--icc`/`--no-icc` are required; on slide-trained models they must agree
   with the config or the export refuses.
 - Classes are `{id, name, color}`: names from `task.class_names`, else the class map

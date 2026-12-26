@@ -37,6 +37,10 @@ kwargs = dict(
 )
 ```
 
+Add `color=ColorConfig(icc=True, stain_normalization="macenko")` (from `patchology`) to
+convert tiles to sRGB or normalise H&E stains; both are off by default. Exported tiles
+keep these colours, so use the same settings for every split.
+
 Both datasets subclass `torch.utils.data.Dataset`.
 
 **Lazy (on the fly):** tiles every slide once, then reads each tile and mask

@@ -82,7 +82,7 @@ def test_config_example_is_valid():
     import inspect
     from importlib.resources import files
 
-    from patchology import DetectionTileGenerator, TileGenerator, TilingConfig
+    from patchology import ColorConfig, DetectionTileGenerator, TileGenerator, TilingConfig
     from pathotrain.dataloader.augmentation import train_transform
     from pathotrain.detection import DetectionTask, build_detector
     from pathotrain.engine import EarlyStopping, ModelCheckpoint, TrainerConfig, load_config
@@ -98,6 +98,7 @@ def test_config_example_is_valid():
     train_transform(mean=mean, std=std, boxes=True, **cfg["augmentation"])
     for split in ("train", "val"):
         TilingConfig(**cfg["data"][split]["tiling"])
+    assert ColorConfig(**cfg["data"]["color"]) == ColorConfig()
     allowed = {
         *inspect.signature(DetectionTileGenerator.__init__).parameters,
         *inspect.signature(TileGenerator.__init__).parameters,
@@ -178,11 +179,13 @@ def test_build_dataset_split_options_override_shared(monkeypatch):
         "data": {
             "class_map": {"a": 0, "b": 1},
             "min_objects": 1,
+            "color": {"icc": True},
             "train": {"slides": ["t"], "annotations": ["x"], "min_objects": 0},
-            "val": {"slides": ["v"], "annotations": ["x"]},
+            "val": {"slides": ["v"], "annotations": ["x"], "color": None},
         },
     }
     for split in ("train", "val"):
         build_dataset(cfg, split, None)
     assert seen["t"]["min_objects"] == 0 and seen["v"]["min_objects"] == 1
+    assert seen["t"]["color"].icc is True and seen["v"]["color"].icc is False
     assert seen["t"]["class_map"] == seen["v"]["class_map"] == {"a": 0, "b": 1}

@@ -106,6 +106,22 @@ teacher is the student with its adapters off, so Midnight is held once.
   (LoRA merged), e.g. for the probe or `pathotrain.segmentation`.
 - `data.samples_per_epoch` draws that many tiles per epoch (with replacement);
   `data.val.max_tiles` caps validation to evenly spaced tiles.
+- `color` in a slide split sets ICC conversion and Macenko stain normalisation, both off
+  by default; see [Colour](../segmentation/README.md#colour) in the segmentation README
+  for the options. It is read per split (a shared `data.color` is ignored), so the
+  example configs define it under `train` and reuse it in `val`:
+
+  ```yaml
+  data:
+    train:
+      slides: [data/train/slides]
+      color: &color {icc: true, stain_normalization: null}
+    val:
+      slides: [data/val/slides]
+      color: *color
+  ```
+
+  `eval` tiles are read from disk and never converted.
 
 ## Training: dinov2
 

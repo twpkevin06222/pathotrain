@@ -49,7 +49,7 @@ import torch
 from torch import nn
 from torch.utils.data import Dataset
 
-from patchology import TilingConfig
+from patchology import ColorConfig, TilingConfig
 from pathotrain import experiment, segmentation
 from pathotrain.dataloader import SegmentationDataset, SegmentationTileFolderDataset
 from pathotrain.dataloader.augmentation import eval_transform, train_transform
@@ -82,6 +82,7 @@ def build_dataset(cfg: dict, split: str, transform) -> Dataset:
         s["annotations"],
         transform=transform,
         tiling=TilingConfig(**s.get("tiling", {})),
+        color=ColorConfig(**(data.pop("color", None) or {})),
         **data,
     )
 
