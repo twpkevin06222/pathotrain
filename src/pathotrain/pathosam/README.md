@@ -143,7 +143,7 @@ At 4 tiles per step, one RTX 5090 uses about 10 GB at 0.34 s per step.
 
 ```bash
 python -m pathotrain.pathosam.export model/ --checkpoint runs/pathosam-interactive/checkpoints/best.ckpt \
-    --mpp 0.25 --register pathosam
+    --mpp 0.25 --no-icc --register pathosam
 ```
 
 This writes the model folder that pathoinfer runs (task `promptable_segmentation`, its
@@ -155,8 +155,8 @@ This writes the model folder that pathoinfer runs (task `promptable_segmentation
   `Sam3Model.from_pretrained(folder)` serves text prompts.
 - **`model_card.json`:** pathoinfer's promptable segmentation card (its
   `docs/model_contract.md`): task `promptable_segmentation`, framework `hf`, `input.mpp`
-  (the training mpp), `input.tile_size` (`--size`), and `prompt_vocabulary`: the text
-  prompts SAM 3 finds nuclei with on H&E, each `{phrase, synonyms, class_id}`. Set them
+  (the training mpp), `input.icc` (`--icc`/`--no-icc`), `input.tile_size` (`--size`), and
+  `prompt_vocabulary`: the text prompts SAM 3 finds nuclei with on H&E, each `{phrase, synonyms, class_id}`. Set them
   with `--prompt "phrase=synonym,...:class_id"`, repeatable (default: `cell` with
   `nucleus`, `nuclei`; `neoplastic cell` with `tumour cell`, `tumor cell`). Ids default
   to the next unused one; phrases and synonyms must be unique.
@@ -167,7 +167,9 @@ This writes the model folder that pathoinfer runs (task `promptable_segmentation
   2026-12-03 (framework `transformers`, `input.image_size`) do not load in pathoinfer:
   export again.
 
-Tile folders record no resolution, so `--mpp` is required unless training tiled slides.
+Tile folders record no resolution or colour handling, so `--mpp` and `--icc`/`--no-icc`
+are required: say whether the training tiles were converted to sRGB with the slide's ICC
+profile, and pathoinfer reads slides the same way.
 `--register NAME` logs the folder to MLflow (`--mlflow-db`, default the config's) and
 registers it as a new version of NAME, with the card at the version's artifact root. Without
 `--checkpoint`, the export is zero-shot SAM 3 (`--checkpoint` is the tracker's).

@@ -1,17 +1,18 @@
 """Export SAM 3's point and box model as a model folder for serving, or to ONNX::
 
     python -m pathotrain.pathosam.export out/ --checkpoint best.ckpt --mpp 0.25 \\
-        --register pathosam                                       # the model folder
-    python -m pathotrain.pathosam.export out/ --mpp 0.25          # zero-shot SAM 3
+        --no-icc --register pathosam                              # the model folder
+    python -m pathotrain.pathosam.export out/ --mpp 0.25 --no-icc # zero-shot SAM 3
     python -m pathotrain.pathosam.export out/ --checkpoint best.ckpt \\
-        --concept-checkpoint concept/best.ckpt                    # both halves fine-tuned
+        --concept-checkpoint concept/best.ckpt --mpp 0.25 --no-icc  # both halves fine-tuned
     python -m pathotrain.pathosam.export onnx/ --checkpoint best.ckpt --onnx
 
 The model folder (:func:`export`), for patholamina's sam3 service: ``model.safetensors``
 (SAM 3 with the fine-tuned tracker and, with ``--concept-checkpoint``, the fine-tuned
 concept model merged in) with SAM 3's config and processor files, and
 ``model_card.json``, pathoinfer's ``PromptableCard`` (task ``promptable_segmentation``,
-framework ``hf``, ``input.mpp`` the training mpp, ``prompt_vocabulary``:
+framework ``hf``, ``input.mpp`` the training mpp, ``input.icc`` whether the training
+tiles were ICC-converted (``--icc``/``--no-icc``, required), ``prompt_vocabulary``:
 ``[{phrase, synonyms, class_id}]``, classes ``0..max class_id``, no background). ``--register NAME`` adds it to the MLflow registry with the card at
 the version's artifact root, as patholamina's ``register_model.py`` expects.
 
@@ -248,6 +249,7 @@ def export(
     register: str | None = None,
     mlflow_db: str | Path | None = None,
     concept_checkpoint: str | Path | None = None,
+    icc: bool | None = None,
 ) -> Path:
     """Write the model folder for serving (patholamina's sam3 service) to ``out_dir``:
 
@@ -259,7 +261,9 @@ def export(
       and ``Sam3Model`` (text) both load the folder with ``from_pretrained``;
     - ``model_card.json``: pathoinfer's ``PromptableCard`` (its ``docs/model_contract.md``):
       task ``promptable_segmentation``, framework ``hf``, ``input.mpp`` (the training mpp,
-      :func:`training_mpp`) and ``input.tile_size``, and ``prompt_vocabulary``
+      :func:`training_mpp`), ``input.icc`` (``icc``: whether the training tiles were
+      ICC-converted, or for zero-shot SAM 3 whether to convert) and ``input.tile_size``, and
+      ``prompt_vocabulary``
       (:func:`vocabulary`), the text prompts SAM 3 finds nuclei with on H&E, each with
       synonyms and the class it suggests. It defaults to the concept checkpoint's
       ``phrases`` (type as class), else :data:`PROMPT_VOCABULARY`. Classes are ``0..max
@@ -269,8 +273,18 @@ def export(
 
     With ``register``, also log the folder to MLflow and register it as a new version of
     that model, with the card at the version's artifact root, as patholamina's
-    ``register_model.py`` does. Returns ``out_dir``."""
+    ``register_model.py`` does. Returns ``out_dir``.
+
+    Raises:
+        ValueError: ``mpp`` or ``icc`` unknown, or the two checkpoints do not match.
+    """
     from safetensors.torch import load_file, save_file
+
+    if icc is None:
+        raise ValueError(
+            "tile folders (and zero-shot SAM 3) record no colour handling: pass icc "
+            "(--icc or --no-icc)"
+        )
 
     halves = []  # (model, merge), the tracker first
     cfg, revision = {}, SAM3_REVISION
@@ -320,6 +334,7 @@ def export(
             "mpp": mpp,
             "channel_order": "RGB",
             "normalisation": {"mean": [0.5] * 3, "std": [0.5] * 3, "scale": 1 / 255},
+            "icc": icc,
         },
         "prompt_vocabulary": entries,
         "classes": [
@@ -503,6 +518,11 @@ def main(argv: list[str] | None = None) -> None:
         "--mpp", type=float, help="training resolution; required unless it tiled slides"
     )
     parser.add_argument(
+        "--icc",
+        action=argparse.BooleanOptionalAction,
+        help="whether training tiles were ICC-converted (required for the model folder)",
+    )
+    parser.add_argument(
         "--prompt",
         action="append",
         dest="prompts",
@@ -533,6 +553,7 @@ def main(argv: list[str] | None = None) -> None:
         args.register,
         args.mlflow_db,
         args.concept_checkpoint,
+        icc=args.icc,
     )
 
 
