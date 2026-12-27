@@ -5,7 +5,7 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
-## Unreleased
+## 0.1.3
 
 - Fixed: `pathosam.export` left `input.icc` out of the model card, so pathoinfer
   assumed `true`. The model folder now needs `--icc` or `--no-icc`, as the
