@@ -1,6 +1,6 @@
 # Fine-tune SAM 3's concept model on text prompts (what /detect and text prompts use):
 #   python -m pathotrain.pathosam.train concept.yaml
-#   python -m pathotrain.pathosam.export out/ --mpp 0.25 \
+#   python -m pathotrain.pathosam.export out/ --mpp 0.25 --no-icc \
 #       --concept-checkpoint runs/pathosam-concept/checkpoints/best.ckpt
 # Needs access to the gated facebook/sam3 (SAM License): a model fine-tuned from it must be
 # distributed under that licence. Copy this file and set the paths under `data`.

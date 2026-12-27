@@ -5,6 +5,14 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
+## 0.1.3
+
+- Fixed: `pathosam.export` left `input.icc` out of the model card, so pathoinfer
+  assumed `true`. The model folder now needs `--icc` or `--no-icc`, as the
+  `cellseg` and `pathocls` exports do. Export again any model whose training
+  tiles were not ICC-converted, or set `"icc": false` under `input` in its
+  `model_card.json`.
+
 ## 0.1.2
 
 - Fixed: `color` in a slide-tiling config (e.g. `data.color: {icc: true}`)
@@ -13,7 +21,9 @@ fixes only.
   settings.
 - Fixed: model cards of slide-trained `segmentation` and `detection` models said
   `icc: true` when the config set no `color`, though training ran without ICC.
-  Re-export such models.
+  Re-export such models, unless they trained with a development version of
+  patchology from before 2026-11-09 (before 0.1.0), which converted by default:
+  their `icc: true` is correct, and a 0.1.2 export would say `false`.
 - Fixed: the `detection` extra now requires torch < 2.16, which removed an API
   that the pinned rfdetr calls on import.
 

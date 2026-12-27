@@ -332,10 +332,17 @@ def test_model_folder_merges_the_tracker_into_sam3_and_registers_with_its_card(
     monkeypatch.setattr(pathosam_export, "_sam3_snapshot", lambda revision: snapshot)
 
     with pytest.raises(ValueError, match="mpp"):
-        pathosam_export.export(tmp_path / "out")
+        pathosam_export.export(tmp_path / "out", icc=False)
+    with pytest.raises(ValueError, match="icc"):
+        pathosam_export.export(tmp_path / "out", mpp=0.25)
     db = tmp_path / "mlflow.db"
     out = pathosam_export.export(
-        tmp_path / "out", mpp=0.25, prompt_vocabulary=["cell"], register="sam", mlflow_db=db
+        tmp_path / "out",
+        mpp=0.25,
+        prompt_vocabulary=["cell"],
+        register="sam",
+        mlflow_db=db,
+        icc=False,
     )
     assert {p.name for p in out.iterdir()} == {
         "model.safetensors",
@@ -350,6 +357,7 @@ def test_model_folder_merges_the_tracker_into_sam3_and_registers_with_its_card(
     card = json.loads((out / "model_card.json").read_text())
     assert card["task"] == "promptable_segmentation" and card["framework"] == "hf"
     assert card["file"] == "model.safetensors" and card["input"]["mpp"] == 0.25
+    assert card["input"]["icc"] is False
     assert card["prompt_vocabulary"] == [{"phrase": "cell", "synonyms": [], "class_id": 0}]
     assert card["classes"] == [{"id": 0, "name": "cell", "color": [31, 119, 180]}]
     assert card["background_id"] is None  # type 0 is every nucleus
@@ -603,7 +611,11 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
     save_file(base, snapshot / "model.safetensors")
     monkeypatch.setattr(pathosam_export, "_sam3_snapshot", lambda revision: snapshot)
 
-    out = pathosam_export.export(tmp_path / "out", mpp=0.25, concept_checkpoint=tmp_path / "c.ckpt")
+    pathosam_export.main(
+        [str(tmp_path / "out"), "--mpp", "0.25", "--icc"]
+        + ["--concept-checkpoint", str(tmp_path / "c.ckpt")]
+    )
+    out = tmp_path / "out"
     merged = load_file(out / "model.safetensors")
     assert torch.equal(merged["tracker_model.w"], torch.ones(2))  # the tracker stays base
     key = next(k for k in state if k.startswith("sam.detr_decoder.") and k.endswith("weight"))
@@ -611,6 +623,7 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
     vit = next(k for k in base if ".vision_encoder.backbone." in k)
     assert torch.equal(merged[vit], base[vit])  # the frozen ViT is not written
     card = json.loads((out / "model_card.json").read_text())
+    assert card["input"]["icc"] is True
     assert card["prompt_vocabulary"] == [
         {"phrase": "cell", "synonyms": ["nucleus"], "class_id": 0},
         {"phrase": "neoplastic cell", "synonyms": [], "class_id": 5},
@@ -630,4 +643,4 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
     with pytest.raises(KeyError, match="no detector_model"):
         pathosam_export.merge_concept(model.sam, {})
     with pytest.raises(TypeError, match="ConceptSam"):
-        pathosam_export.export(tmp_path / "x", mpp=0.25, checkpoint=tmp_path / "c.ckpt")
+        pathosam_export.export(tmp_path / "x", mpp=0.25, icc=False, checkpoint=tmp_path / "c.ckpt")
