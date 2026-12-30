@@ -31,6 +31,8 @@ jobs:
             exit 1
           fi
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: false # a cache saved by CI must not reach the published build
       - name: Check the tag matches the version in pyproject.toml
         id: version
         run: |
