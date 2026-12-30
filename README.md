@@ -40,6 +40,7 @@ For development, install from a clone in editable mode:
 git clone https://github.com/twpkevin06222/pathotrain.git
 cd pathotrain
 pip install -e .
+pip install pre-commit && pre-commit install  # block commits that contain secrets
 ```
 
 The core install covers `segmentation`, `cellseg`, `pathosam`, `pathofm`,
