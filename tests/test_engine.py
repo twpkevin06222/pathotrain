@@ -6,6 +6,7 @@ import mlflow
 import optuna
 import pytest
 import torch
+from loguru import logger
 from torch.utils.data import DataLoader, TensorDataset
 
 from pathotrain.engine import (
@@ -143,11 +144,17 @@ def test_training_learns_toy_task():
 
 
 def test_early_stopping_waits_patience_validations():
-    trainer = SimpleNamespace(should_stop=False)
+    trainer = SimpleNamespace(should_stop=False, epoch=0)
     stop = EarlyStopping(monitor="val/miou", patience=2)
+    logs = []
+    sink = logger.add(logs.append, format="{message}")
     for miou, expected in [(0.5, False), (0.4, False), (0.6, False), (0.6, False), (0.1, True)]:
+        trainer.epoch += 1
         stop.on_validation_end(trainer, {"val/miou": miou})
         assert trainer.should_stop is expected
+        assert len(logs) == expected  # says why only when it stops
+    logger.remove(sink)
+    assert "epoch 5: val/miou has not improved for 2 validations (best 0.6)" in logs[0]
 
 
 def test_hook_before_optimizer_step_sees_the_gradients():
