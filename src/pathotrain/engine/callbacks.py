@@ -104,6 +104,11 @@ class EarlyStopping:
             return
         self.bad += 1
         trainer.should_stop = self.bad >= self.patience
+        if trainer.should_stop:
+            logger.info(
+                f"early stopping at epoch {trainer.epoch}: {self.monitor} has not improved "
+                f"for {self.bad} validations (best {self.best})"
+            )
 
     def state_dict(self) -> dict:
         return {"best": self.best, "bad": self.bad}
