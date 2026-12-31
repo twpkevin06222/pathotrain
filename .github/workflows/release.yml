@@ -128,5 +128,5 @@ jobs:
             exit 1
           fi
       - run: >
-          gh release create "${GITHUB_REF_NAME}" dist/*
+          gh release create "${GITHUB_REF_NAME}" dist/* CHANGELOG.md
           --verify-tag --title "pathotrain ${VERSION}" --notes-file notes.md
