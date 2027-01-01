@@ -124,6 +124,45 @@ Every run also logs its resource use under `system/`:
 The other modules follow the same pattern (`python -m pathotrain.<module>.train
 config.yaml`); see each module's README for its data layout and options.
 
+### Choose the selection metric
+
+`checkpoint.monitor` in the config sets the validation metric that picks `best.ckpt`.
+`early_stopping.monitor` sets the one that ends training; it does not follow
+`checkpoint.monitor`, so change both. For example, to select a segmentation model on
+mean IoU without background:
+
+```yaml
+checkpoint:
+  monitor: val/miou_fg
+early_stopping:             # optional; leave out to train every epoch
+  monitor: val/miou_fg
+  patience: 10
+```
+
+`mode` says whether higher (`max`) or lower (`min`) is better. Set it in both sections when
+the new metric's direction differs from the default's, e.g. to select on the loss:
+
+```yaml
+checkpoint: {monitor: val/loss, mode: min}
+early_stopping: {monitor: val/loss, mode: min, patience: 10}
+```
+
+| Module | Default | Also available |
+|---|---|---|
+| `segmentation`, `cellseg` (semantic) | `val/miou` | `val/miou_fg`, `val/iou_<class>`, `val/loss` (min) |
+| `cellseg` (instance) | `val/mpq` | `val/bpq`, `val/dq`, `val/sq`, `val/pq_<type>`, `val/loss` (min) |
+| `pathocls`, `cellseg.classify` | `val/balanced_acc` | `val/acc`, `val/macro_f1`, `val/auroc`, `val/recall_<class>`, `val/loss` (min) |
+| `detection` | `val/map` | `val/map_50`, `val/map_75`, `val/mar_300`, `val/ap_<class>`, `val/loss` (min) |
+| `pathosam` (interactive) | `val/noc90` (min) | `val/noc85`, `val/fail85`, `val/fail90` (min); `val/iou_box_0.0`, `val/iou_click<k>` (max) |
+| `pathosam` (concept) | `val/text_f1` | `val/text_precision`, `val/text_recall`, `val/text_f1_<type>` |
+| `pathogen` | `val/ssim` | `val/psnr`, `val/loss` (min) |
+| `histossl` | `probe/balanced_acc` with `eval`, else `val/loss` (min) | with `eval`: `acc`, `balanced_acc`, `macro_f1`, `auroc` under `probe/` and `knn/`; with a dense probe: `dense/miou`, `dense/acc`, `dense/iou_<class index>` |
+| `pathoclip` | `zs/balanced_acc` with `eval`, else `val/recall_mean` | `val/i2t_r<k>`, `val/t2i_r<k>` (k = 1, 5, 10), `val/loss` (min); with `eval`: `zs/acc`, `zs/macro_f1`, and `probe/`, `knn/` as for `histossl` if the probe is on |
+| `pathovlm` | `val/closed_acc` | `val/open_em`, `val/open_f1`, `val/loss`; the direction is set for you, and there is no `early_stopping` section |
+
+Higher is better unless marked (min). Check the spelling: except in `pathovlm`, a metric that
+is never logged only gives a warning at the end of training, with no `best.ckpt`.
+
 ### Run a model on whole slides with pathoinfer
 
 These exports write a **pathoinfer model folder**: the ONNX file plus `model_card.json`,
