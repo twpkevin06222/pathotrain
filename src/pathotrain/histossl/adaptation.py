@@ -2,7 +2,7 @@
 
 - ``full``: every weight.
 - ``frozen``: none (feature extraction, probe baselines).
-- ``last_n``: the last ``n`` transformer blocks and the final LayerNorm.
+- ``last_n``: the last ``n`` transformer blocks and the final LayerNorm (SAM 3 has none).
 - ``lora``: low-rank adapters on ``targets`` (peft, Hu et al. 2021), by default
   every linear layer of every block (attention and MLP); the base weights stay
   frozen, and ``model.disable_adapter()`` runs the base model. ``dora=True`` makes
@@ -84,10 +84,12 @@ def apply_adaptation(
         return _lora(model, rank, alpha, dropout, targets, dora)
     model.requires_grad_(type == "full")
     if type == "last_n":
-        depth = len(model.encoder.layer)
+        # DINOv2's blocks, or SAM 3's (pathofm.Sam3Backbone).
+        blocks = model.encoder.layer if hasattr(model, "encoder") else model.vit.layers
+        depth = len(blocks)
         if n is None or not 1 <= n <= depth:
             raise ValueError(f"last_n needs n in 1..{depth}, got {n}")
-        for module in (*model.encoder.layer[-n:], model.layernorm):
+        for module in (*blocks[-n:], getattr(model, "layernorm", nn.Identity())):
             module.requires_grad_(True)
     return model
 

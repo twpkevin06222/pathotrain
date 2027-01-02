@@ -53,8 +53,8 @@ def adapt_backbone(
     Without ``adaptation``, ``freeze`` keeps it fixed or trains it whole. ``adaptation``
     is histossl's (:func:`~pathotrain.histossl.adaptation.apply_adaptation`), e.g.
     ``{type: lora, rank: 8}`` (LoRA on every linear layer of the blocks; needs peft),
-    ``{type: lora, rank: 16, targets: [q_proj, v_proj]}``, ``{type: full}`` or
-    ``{type: frozen}``; it overrides ``freeze``.
+    ``{type: lora, rank: 16, targets: [q_proj, v_proj]}``, ``{type: last_n, n: 4}`` (the
+    last 4 blocks), ``{type: full}`` or ``{type: frozen}``; it overrides ``freeze``.
     """
     if adaptation is None:
         backbone.requires_grad_(not freeze)
@@ -64,6 +64,41 @@ def adapt_backbone(
     kwargs = dict(adaptation)
     kind = kwargs.pop("type")
     return apply_adaptation(backbone, kind, **kwargs), kind == "frozen"
+
+
+def freeze_encoder(encoder: nn.Module) -> None:
+    """Keep a CNN ``encoder`` fixed: no weight trains, and it stays in eval mode even after
+    ``model.train()``, so BatchNorm uses and keeps its pretrained statistics."""
+    encoder.requires_grad_(False)
+    encoder.train = functools.partial(_stay_in_eval, encoder)
+    encoder.eval()
+
+
+def _stay_in_eval(module: nn.Module, mode: bool = True) -> nn.Module:
+    return nn.Module.train(module, False)
+
+
+def find_backbone(model: nn.Module) -> nn.Module | None:
+    """The part of a segmentation ``model`` that ``backbone_lr_scale`` applies to: the ViT
+    of a foundation-model encoder (without its resampling layers) or of CellViT, else the
+    whole encoder; None for a model without one."""
+    encoder = getattr(model, "encoder", None)
+    return getattr(model if encoder is None else encoder, "backbone", encoder)
+
+
+def trainable_summary(model: nn.Module) -> str:
+    """How many parameters of ``model``'s backbone (:func:`find_backbone`) and of the rest
+    train, e.g. ``backbone 0 of 1,136,480,768, decoder 9,034,818 of 9,034,818``."""
+    backbone = find_backbone(model)
+    ids = set() if backbone is None else {id(p) for p in backbone.parameters()}
+    parts = {"backbone": [], "decoder": []}
+    for p in model.parameters():
+        parts["backbone" if id(p) in ids else "decoder"].append(p)
+    return ", ".join(
+        f"{name} {sum(p.numel() for p in ps if p.requires_grad):,} of "
+        f"{sum(p.numel() for p in ps):,}"
+        for name, ps in parts.items()
+    )
 
 
 def _resample(dim: int, channels: int, stride: int) -> nn.Sequential:
@@ -179,5 +214,8 @@ __all__ = [
     "ViTPyramidEncoder",
     "adapt_backbone",
     "build_fm_model",
+    "find_backbone",
+    "freeze_encoder",
     "token_grids",
+    "trainable_summary",
 ]

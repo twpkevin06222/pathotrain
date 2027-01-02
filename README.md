@@ -49,7 +49,7 @@ extra. The full list of extras:
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| `detection` | rfdetr 1.11.2 (pinned), pycocotools, torch-hungarian | `pathotrain.detection` |
+| `detection` | rfdetr 1.14.2 (pinned), pycocotools, torch-hungarian | `pathotrain.detection` |
 | `histossl` | peft | LoRA adaptation in `pathotrain.histossl`, `pathotrain.pathoclip`, and the ViT encoders of `segmentation` and `cellseg` |
 | `pathogen` | diffusers | `pathotrain.pathogen` |
 | `pathovlm` | trl (pinned), peft, num2words | `pathotrain.pathovlm` |

@@ -69,10 +69,9 @@ MIT licensed and not gated, so no Hugging Face login is needed.
 | `sam3` | [facebook/sam3](https://huggingface.co/facebook/sam3) | SAM 3's image encoder, ViT-L/14, 446M parameters, 1024-dim tokens. Gated, SAM License (see the [pathofm README](../pathofm/README.md#sam-3-dense-backbone-gated)); mean = std = 0.5 |
 
 `encoder_kwargs` configures the encoder: `layers`, `channels`, `freeze` and
-`adaptation`. `adaptation` trains the backbone partly, overriding `freeze`:
-`{type: lora, rank: 8}` puts LoRA adapters on every linear layer of its blocks (needs
-peft), and `targets: [q_proj, v_proj]` narrows them. `{type: full}` and `{type: frozen}`
-are the same as `freeze: false` and `freeze: true`.
+`adaptation`. The backbone is frozen by default; see
+[Freeze or fine-tune the encoder](#freeze-or-fine-tune-the-encoder) to train all or
+part of it.
 
 ```python
 from pathotrain.dataloader.augmentation import eval_transform, train_transform
@@ -179,6 +178,49 @@ metrics = trainer.fit(
   `mlflow_db: ~/project/mlflow.db` instead: every run then logs to that one
   file (artifacts in `mlruns/` beside it), wherever it is launched from; browse
   with `mlflow ui --backend-store-uri sqlite:///$HOME/project/mlflow.db`.
+
+### Freeze or fine-tune the encoder
+
+For `smp:` models, `model.encoder_kwargs` sets which encoder weights train (nnU-Net has no
+pretrained encoder and does not take it):
+
+| `encoder_kwargs` | What trains in the encoder | Encoders |
+|---|---|---|
+| `{freeze: true}` | nothing; a CNN's BatchNorm statistics stay fixed too | all; default for foundation models |
+| `{freeze: false}` | everything | all; default for SMP's own encoders (e.g. `resnet34`) |
+| `{adaptation: {type: last_n, n: 4}}` | the last 4 blocks and the final LayerNorm (SAM 3 has none) | foundation models |
+| `{adaptation: {type: lora, rank: 8}}` | LoRA adapters on every linear layer of the blocks, or only on `targets: [q_proj, v_proj]`; needs peft | foundation models |
+
+- `adaptation` overrides `freeze`; its types `full` and `frozen` equal `freeze: false` and
+  `freeze: true`.
+- The decoder always trains, and so do the layers that resample a foundation model's tokens.
+- For SMP's own encoders, any `encoder_kwargs` key other than `freeze` is an error.
+- Training from a config logs how many parameters train, e.g.
+  `trainable parameters: backbone 0 of 11,176,512, decoder 82,738 of 82,738`.
+
+`task.backbone_lr_scale` trains the backbone at `lr` times this value, as pretrained
+weights usually need a lower rate than a new decoder. For example, to fine-tune the last 4
+blocks of Midnight at a tenth of the decoder's rate:
+
+```yaml
+mean: MIDNIGHT_MEAN
+std: MIDNIGHT_STD
+model:
+  name: smp:unet
+  num_classes: 6
+  encoder_name: midnight-12k
+  encoder_kwargs: {adaptation: {type: last_n, n: 4}}
+task:
+  lr: 1.0e-3                # decoder and resampling layers
+  backbone_lr_scale: 0.1    # backbone: 1.0e-4
+  warmup_epochs: 1
+```
+
+- The backbone is the ViT of a foundation-model encoder, else the whole encoder.
+- Both rates follow the same warmup and cosine decay, and are logged as `lr/decoder` and
+  `lr/backbone`; `train/lr` is the decoder's. A frozen backbone has no `lr/backbone`.
+- The default, 1.0, trains every weight at `lr` and logs only `train/lr`.
+- A run cannot be resumed after switching between 1.0 and another value.
 
 ### From a config file
 
@@ -393,7 +435,8 @@ trainer = Trainer(
 Each run writes to `logs/pathotrain/version_<n>/`:
 
 - `metrics.csv` has one row per log, with columns `step`, `epoch`, `train/loss`,
-  `train/lr`, `val/loss`, `val/miou`, `val/iou_<class>` and finally `best/...`.
+  `train/lr`, `val/loss`, `val/miou`, `val/iou_<class>` and finally `best/...`; with
+  `task.backbone_lr_scale`, also `lr/decoder` and `lr/backbone`.
   - `log_interval="epoch"` (default): one row per epoch. `train/loss` is the mean
     over the epoch's steps (and all GPUs), and `train/lr` is the rate at the end
     of the epoch.
