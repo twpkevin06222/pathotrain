@@ -5,7 +5,7 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
-## Unreleased
+## 0.1.5
 
 - Added: `best.json` beside `best.ckpt` (in `output_dir` for `pathovlm`), with the
   monitored metric, its value, the epoch, the step and all metrics of that validation.
