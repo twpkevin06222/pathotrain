@@ -297,7 +297,7 @@ data:
 - Tile folders ignore `color`: their colours are fixed when the tiles are exported (pass
   `color=ColorConfig(...)` to the exporter).
 - The exported model card records both, and pathoinfer applies them. Cards with stain
-  normalisation need a pathoinfer newer than 0.2.4.
+  normalisation need pathoinfer 0.2.5 or newer.
 
 ### Evaluation
 
