@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # GitHub Actions used by the workflows (pinned by commit).
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # pyproject.toml. Only pins and upper bounds that exclude a new release (rfdetr, trl)
+  # are raised; the minimum versions users need stay as they are.
+  - package-ecosystem: pip
+    directory: /
+    target-branch: dev
+    versioning-strategy: increase-if-necessary
+    schedule:
+      interval: weekly
+    ignore:
+      # rfdetr fails to import with torch 2.16. CI would not catch a raised bound: it
+      # installs torch<2.16 first. Remove together with the bound in pyproject.toml.
+      - dependency-name: torch
+        versions: [">=2.16"]
