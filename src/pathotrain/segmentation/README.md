@@ -163,6 +163,12 @@ metrics = trainer.fit(
   `val/iou_<class>` are logged after every epoch. Pixels set to
   255 (outside the ROI, or uncovered by augmentation) are excluded from both
   the loss and the metrics.
+- `SegmentationTask(..., backbone_lr_scale=0.1)` (config: `task.backbone_lr_scale`) trains
+  the backbone at a tenth of `lr`, as pretrained weights usually need; the decoder and a
+  ViT's resampling layers keep `lr`. Both rates follow the schedule and are logged as
+  `lr/backbone` and `lr/decoder` (`train/lr` is the decoder's). The backbone is the ViT of
+  a foundation-model encoder, else the whole encoder. The default, 1.0, gives every
+  weight the same rate. A run cannot be resumed after switching between 1.0 and another value.
 - Model selection: `ModelCheckpoint` keeps `best.ckpt` by `val/miou` (higher
   is better), and `EarlyStopping` and `OptunaPruning` watch the same metric. Pass
   `monitor=` (and `mode="min"` for losses) to change it, e.g.

@@ -66,6 +66,14 @@ def adapt_backbone(
     return apply_adaptation(backbone, kind, **kwargs), kind == "frozen"
 
 
+def find_backbone(model: nn.Module) -> nn.Module | None:
+    """The part of a segmentation ``model`` that ``backbone_lr_scale`` applies to: the ViT
+    of a foundation-model encoder (without its resampling layers) or of CellViT, else the
+    whole encoder; None for a model without one."""
+    encoder = getattr(model, "encoder", None)
+    return getattr(model if encoder is None else encoder, "backbone", encoder)
+
+
 def _resample(dim: int, channels: int, stride: int) -> nn.Sequential:
     """1x1 projection, then resample the stride-16 grid to ``stride``."""
     layers = [nn.Conv2d(dim, channels, 1)]
@@ -179,5 +187,6 @@ __all__ = [
     "ViTPyramidEncoder",
     "adapt_backbone",
     "build_fm_model",
+    "find_backbone",
     "token_grids",
 ]

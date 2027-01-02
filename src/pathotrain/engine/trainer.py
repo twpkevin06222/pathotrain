@@ -189,7 +189,7 @@ class Trainer:
                 totals[k] = totals.get(k, 0) + v.detach()
             if c.log_interval == "step" and self.step % c.log_every == 0:
                 logs = {f"train/{k}": v.item() for k, v in logs.items()}
-                logs["train/lr"] = self.optimizer.param_groups[0]["lr"]
+                logs |= self._lrs()
                 fabric.log_dict({"epoch": self.epoch, **logs}, step=self.step)
                 logger.debug(f"step {self.step} {_fmt(logs)}")
         if fabric.device.type == "cuda":
@@ -198,7 +198,14 @@ class Trainer:
         self.throughput = throughput(self.step_flops, steps, seconds, c.peak_tflops)
         means = fabric.all_reduce({k: v / steps for k, v in totals.items()}, reduce_op="mean")
         out = {f"train/{k}": v.item() for k, v in means.items()}
-        return {**out, "train/lr": self.optimizer.param_groups[0]["lr"]}
+        return {**out, **self._lrs()}
+
+    def _lrs(self) -> dict[str, float]:
+        """``train/lr`` (the first parameter group's) and ``lr/<name>`` of each group the
+        task gave a ``name``."""
+        groups = self.optimizer.param_groups
+        named = {f"lr/{g['name']}": g["lr"] for g in groups if "name" in g}
+        return {"train/lr": groups[0]["lr"], **named}
 
     @torch.no_grad()
     def validate(self, loader: DataLoader) -> dict[str, float]:

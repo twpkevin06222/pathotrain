@@ -36,6 +36,8 @@ loss:
 # Optional; SegmentationTask. AdamW, linear warmup, then cosine decay to 0.
 task:
   lr: 1.0e-3
+  backbone_lr_scale: 1.0    # the encoder trains at lr * this, e.g. 0.1 to fine-tune
+                            # pretrained weights; 1.0 gives every weight the same lr
   weight_decay: 1.0e-4
   warmup_epochs: 0          # e.g. 1; fractions work
   ignore_index: 255         # mask value skipped by the loss and metrics

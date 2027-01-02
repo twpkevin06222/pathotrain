@@ -10,6 +10,7 @@ from torchmetrics.classification import MulticlassJaccardIndex
 
 from pathotrain.engine.schedules import warmup_cosine
 from pathotrain.engine.task import Task
+from pathotrain.segmentation.encoders import find_backbone
 from pathotrain.segmentation.losses import CEDiceLoss
 
 
@@ -89,6 +90,9 @@ class SegmentationTask(Task):
         warmup_epochs: Linear warmup to ``lr`` before the cosine decay; may be
             fractional (``0.5`` is half an epoch). ``0`` disables it.
         weight_decay: AdamW weight decay.
+        backbone_lr_scale: The backbone (see :func:`~.encoders.find_backbone`) trains at
+            ``lr * backbone_lr_scale``, e.g. 0.1 to fine-tune pretrained weights gently;
+            the decoder and the resampling layers at ``lr``. Both follow the schedule.
         ignore_index: Mask value excluded from loss and metrics.
         class_names: Names for the IoU keys, default the class indices.
         window: Training crop side. Validation tiles larger than this are scored
@@ -112,12 +116,21 @@ class SegmentationTask(Task):
         warmup_epochs: float = 0,
         window: int | None = None,
         window_overlap: float = 0.25,
+        backbone_lr_scale: float = 1.0,
     ) -> None:
         super().__init__()
         if window is not None and window < 1:
             raise ValueError(f"window must be >= 1, got {window}")
         if not 0.0 <= window_overlap < 1.0:
             raise ValueError(f"window_overlap must be in [0, 1), got {window_overlap}")
+        if backbone_lr_scale <= 0:
+            raise ValueError(
+                f"backbone_lr_scale must be > 0, got {backbone_lr_scale}; "
+                "to keep the backbone fixed, freeze it (model.encoder_kwargs)"
+            )
+        if backbone_lr_scale != 1 and find_backbone(model) is None:
+            raise ValueError("backbone_lr_scale needs a model with an encoder or a backbone")
+        self.backbone_lr_scale = backbone_lr_scale
         self.window = window
         self.window_overlap = window_overlap
         self.model = model
@@ -168,5 +181,24 @@ class SegmentationTask(Task):
     def configure_optimizers(
         self, total_steps: int, steps_per_epoch: int
     ) -> tuple[Optimizer, LRScheduler]:
-        optimizer = AdamW(self.model.parameters(), lr=self.lr, weight_decay=self.weight_decay)
+        # One group with the frozen weights too, as in the last.ckpt of earlier versions.
+        params = self.model.parameters()
+        if self.backbone_lr_scale != 1:
+            params = self._param_groups()
+        optimizer = AdamW(params, lr=self.lr, weight_decay=self.weight_decay)
         return optimizer, warmup_cosine(optimizer, total_steps, steps_per_epoch, self.warmup_epochs)
+
+    def _param_groups(self) -> list[dict]:
+        """The trainable weights as the groups ``decoder`` (first: its lr is ``train/lr``)
+        and, unless it is frozen, ``backbone``."""
+        backbone = {id(p) for p in find_backbone(self.model).parameters()}
+        trainable = [p for p in self.model.parameters() if p.requires_grad]
+        groups = [
+            {"name": "decoder", "params": [p for p in trainable if id(p) not in backbone]},
+            {
+                "name": "backbone",
+                "params": [p for p in trainable if id(p) in backbone],
+                "lr": self.lr * self.backbone_lr_scale,
+            },
+        ]
+        return [g for g in groups if g["params"]]
