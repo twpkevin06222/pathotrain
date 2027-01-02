@@ -9,6 +9,8 @@ fixes only.
 
 - Added: `best.json` beside `best.ckpt` (in `output_dir` for `pathovlm`), with the
   monitored metric, its value, the epoch, the step and all metrics of that validation.
+- Changed: the `detection` extra now installs rfdetr 1.14.2 (was 1.11.2) and
+  torch-hungarian 0.4.0 (was 0.1.0rc0). Existing checkpoints still load.
 
 ## 0.1.4
 

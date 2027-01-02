@@ -59,7 +59,7 @@ dependencies = [
 detection = [
     "pycocotools>=2.0.8",
     "rfdetr==1.14.2",
-    "torch<2.16",  # 2.16 removed torch.jit.script, which rfdetr 1.11.2 calls on import
+    "torch<2.16",  # 2.16 broke rfdetr 1.11.2 on import; 1.14.2 is not yet tested with it
     "torch-hungarian==0.4.0",
 ]
 export = [
