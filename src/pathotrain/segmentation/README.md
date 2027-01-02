@@ -71,8 +71,15 @@ MIT licensed and not gated, so no Hugging Face login is needed.
 `encoder_kwargs` configures the encoder: `layers`, `channels`, `freeze` and
 `adaptation`. `adaptation` trains the backbone partly, overriding `freeze`:
 `{type: lora, rank: 8}` puts LoRA adapters on every linear layer of its blocks (needs
-peft), and `targets: [q_proj, v_proj]` narrows them. `{type: full}` and `{type: frozen}`
-are the same as `freeze: false` and `freeze: true`.
+peft), and `targets: [q_proj, v_proj]` narrows them. `{type: last_n, n: 4}` trains the last
+4 blocks and the final LayerNorm (SAM 3 has none); use it with a low
+`task.backbone_lr_scale`. `{type: full}` and `{type: frozen}` are the same as
+`freeze: false` and `freeze: true`.
+
+SMP's own encoders (e.g. `resnet34`) train by default. `encoder_kwargs: {freeze: true}`
+keeps one fixed, its BatchNorm statistics included; they take no other `encoder_kwargs`.
+
+Training from a config logs at the start how many backbone and decoder parameters train.
 
 ```python
 from pathotrain.dataloader.augmentation import eval_transform, train_transform

@@ -18,8 +18,10 @@ model:
   num_classes: 8            # example; classes including background (label 0)
   encoder_name: resnet34    # example; or midnight-12k / sam3 (then set mean/std to MIDNIGHT_*)
   encoder_weights: imagenet # null for midnight-12k, which loads its own weights
-  # encoder_kwargs: {freeze: true}  # midnight-12k / sam3 only: false fine-tunes the backbone;
-  #   {adaptation: {type: lora, rank: 8}} fine-tunes it with LoRA (needs peft)
+  # encoder_kwargs: {freeze: true}  # keep the encoder fixed: default true for midnight-12k /
+  #   sam3, false for the others. midnight-12k / sam3 can also train partly:
+  #   {adaptation: {type: last_n, n: 4}}   # the last 4 blocks (see task.backbone_lr_scale)
+  #   {adaptation: {type: lora, rank: 8}}  # LoRA (needs peft)
 
 # Optional: start from the weights of a checkpoint written by train (fine-tuning; the
 # model section must build the same architecture). Unlike --resume, the optimizer,

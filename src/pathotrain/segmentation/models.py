@@ -14,7 +14,7 @@ from dynamic_network_architectures.initialization.weight_init import InitWeights
 from torch import nn
 
 from pathotrain.pathofm import FOUNDATION_MODELS, SAM_MODELS
-from pathotrain.segmentation.encoders import build_fm_model
+from pathotrain.segmentation.encoders import build_fm_model, freeze_encoder
 
 
 def build_model(name: str, num_classes: int, in_channels: int = 3, **kwargs) -> nn.Module:
@@ -32,7 +32,9 @@ def build_model(name: str, num_classes: int, in_channels: int = 3, **kwargs) -> 
             foundation model from ``pathotrain.pathofm`` (``"midnight-12k"``,
             ``"spectra-midnight-12k"``) or a ViT module; it is wrapped in a
             :class:`ViTPyramidEncoder`, configured by ``encoder_kwargs``
-            (``layers``, ``channels``, ``freeze``).
+            (``layers``, ``channels``, ``freeze``, ``adaptation``). For SMP's own encoders
+            ``encoder_kwargs`` takes only ``freeze`` (default false; see
+            :func:`~pathotrain.segmentation.encoders.freeze_encoder`).
     """
     library, _, arch = name.partition(":")
     encoder = kwargs.get("encoder_name")
@@ -41,7 +43,18 @@ def build_model(name: str, num_classes: int, in_channels: int = 3, **kwargs) -> 
         kwargs.pop("encoder_weights", None)  # the foundation model loads its own weights
         return build_fm_model(arch, kwargs.pop("encoder_name"), num_classes, in_channels, **kwargs)
     if library == "smp":
-        return smp.create_model(arch, in_channels=in_channels, classes=num_classes, **kwargs)
+        # SMP would ignore encoder_kwargs, so handle or refuse every key here.
+        encoder_kwargs = dict(kwargs.pop("encoder_kwargs", None) or {})
+        freeze = encoder_kwargs.pop("freeze", False)
+        if encoder_kwargs:
+            raise ValueError(
+                f"encoder_kwargs {sorted(encoder_kwargs)} are for foundation-model encoders; "
+                f"{encoder or 'this encoder'} takes only freeze"
+            )
+        model = smp.create_model(arch, in_channels=in_channels, classes=num_classes, **kwargs)
+        if freeze:
+            freeze_encoder(model.encoder)
+        return model
     if library == "nnunet":
         return nnunet(arch, num_classes, in_channels, **kwargs)
     if library == "cellseg":

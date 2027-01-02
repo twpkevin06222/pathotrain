@@ -46,6 +46,7 @@ import argparse
 from pathlib import Path
 
 import torch
+from loguru import logger
 from torch import nn
 from torch.utils.data import Dataset
 
@@ -56,6 +57,7 @@ from pathotrain.dataloader.augmentation import eval_transform, train_transform
 from pathotrain.dataloader.sampling import build_sampler
 from pathotrain.engine import load_config
 from pathotrain.experiment import normalisation
+from pathotrain.segmentation.encoders import trainable_summary
 
 
 def build_loss(cfg: dict) -> nn.Module | None:
@@ -101,6 +103,7 @@ def train(cfg: dict, resume: str | Path | None = None) -> dict[str, float]:
     model = segmentation.build_model(**cfg["model"])
     if cfg.get("init_weights") and resume is None:
         load_weights(model, cfg["init_weights"])
+    logger.info(f"trainable parameters: {trainable_summary(model)}")
     augmentation = cfg.get("augmentation", {})
     task = segmentation.SegmentationTask(
         model, cfg["model"]["num_classes"], loss=build_loss(cfg), **task_kwargs(cfg)

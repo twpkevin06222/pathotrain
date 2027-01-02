@@ -1,12 +1,15 @@
+import copy
 import csv
 
 import pytest
 import torch
 from torch.utils.data import DataLoader, TensorDataset
-from transformers import Dinov2Config, Dinov2Model
+from transformers import Dinov2Config, Dinov2Model, Sam3ViTConfig, Sam3ViTModel
 
 from pathotrain.engine import CSVLogger, ModelCheckpoint, Trainer, TrainerConfig
+from pathotrain.pathofm.sam3 import Sam3Backbone
 from pathotrain.segmentation import SegmentationTask, build_model
+from pathotrain.segmentation.encoders import trainable_summary
 
 CPU = {"accelerator": "cpu", "devices": 1, "precision": "32-true"}
 
@@ -18,12 +21,27 @@ def _dinov2():
     return Dinov2Model(config)
 
 
-def _vit_unet(**encoder_kwargs):
+def _sam3():
+    config = Sam3ViTConfig(
+        hidden_size=16,
+        intermediate_size=32,
+        num_hidden_layers=4,
+        num_attention_heads=2,
+        image_size=56,
+        pretrain_image_size=56,
+        patch_size=14,
+        window_size=2,
+        global_attn_indexes=[3],
+    )
+    return Sam3Backbone(Sam3ViTModel(config))
+
+
+def _vit_unet(backbone=_dinov2, **encoder_kwargs):
     torch.manual_seed(0)
     return build_model(
         "smp:unet",
         2,
-        encoder_name=_dinov2(),
+        encoder_name=backbone(),
         encoder_kwargs={"channels": (8, 8, 16, 16), **encoder_kwargs},
         decoder_channels=(16, 16, 8, 8, 8),
     )
@@ -108,3 +126,51 @@ def test_bad_backbone_lr_scale_is_rejected():
         SegmentationTask(_resnet_unet(), 2, backbone_lr_scale=0)
     with pytest.raises(ValueError, match="needs a model with an encoder"):
         SegmentationTask(torch.nn.Conv2d(3, 2, 1), 2, backbone_lr_scale=0.1)
+
+
+def _changed(model):
+    """Train one epoch; return the names of all entries and of those that changed."""
+    before = copy.deepcopy(model.state_dict())
+    Trainer(TrainerConfig(max_epochs=1, **CPU)).fit(SegmentationTask(model, 2), _loader())
+    return before.keys(), {
+        k for k, v in model.state_dict().items() if not torch.equal(v, before[k])
+    }
+
+
+@pytest.mark.parametrize(
+    ("backbone", "blocks", "norm"),
+    [(_dinov2, "encoder.layer", ["layernorm"]), (_sam3, "vit.layers", [])],
+)
+def test_last_n_trains_only_the_last_blocks(backbone, blocks, norm):
+    model = _vit_unet(backbone, adaptation={"type": "last_n", "n": 2})
+    trained = tuple(f"encoder.backbone.{m}." for m in (f"{blocks}.2", f"{blocks}.3", *norm))
+    weights = [n for n, _ in model.named_parameters() if n.startswith("encoder.backbone.")]
+    _, changed = _changed(model)
+    assert {n for n in weights if n in changed} == {n for n in weights if n.startswith(trained)}
+    with pytest.raises(ValueError, match="last_n needs n in 1..4"):
+        _vit_unet(backbone, adaptation={"type": "last_n", "n": 5})
+
+
+def test_frozen_cnn_encoder_keeps_its_weights_and_batchnorm_statistics():
+    model = _resnet_unet(encoder_kwargs={"freeze": True}).train()
+    assert not any(m.training for m in model.encoder.modules()) and model.decoder.training
+    assert not copy.deepcopy(model).train().encoder.training
+    names, changed = _changed(model)
+    assert not any(n.startswith("encoder.") for n in changed)
+    assert {n for n, p in model.named_parameters() if p.requires_grad} <= changed
+    # The same state dict as an unfrozen encoder's, so checkpoints load into either.
+    assert names == _resnet_unet().state_dict().keys()
+
+
+def test_cnn_encoders_train_by_default_and_refuse_vit_options():
+    assert all(p.requires_grad for p in _resnet_unet(encoder_kwargs=None).parameters())
+    with pytest.raises(ValueError, match="adaptation.*resnet18 takes only freeze"):
+        _resnet_unet(encoder_kwargs={"adaptation": {"type": "last_n", "n": 1}})
+
+
+def test_trainable_summary_counts_backbone_and_decoder():
+    model = _vit_unet()
+    backbone = sum(p.numel() for p in model.encoder.backbone.parameters())
+    rest = sum(p.numel() for p in model.parameters()) - backbone
+    assert trainable_summary(model) == f"backbone 0 of {backbone:,}, decoder {rest:,} of {rest:,}"
+    assert trainable_summary(torch.nn.Conv2d(3, 2, 1)) == "backbone 0 of 0, decoder 8 of 8"
