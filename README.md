@@ -199,7 +199,8 @@ pathoinfer run my_run.yaml                # task: classification, model: models/
 
 pathotrain and pathoinfer never import each other; the model folder is the only link,
 and pathoinfer owns the card's schema. Models trained on tile folders need `--mpp` and
-`--icc`/`--no-icc` at export, as nothing else records them. `pathocls` exports
+`--icc`/`--no-icc` at export, as nothing else records them, and `--stain-target` if the
+tiles were stain normalised. `pathocls` exports
 `recommended_overlap: 0`: set `tiling.overlap` in the pathoinfer run config (e.g. 0.25)
 so neighbouring tiles are averaged into a smoother heatmap. `pathosam` and `pathovlm`
 exports write folders for promptable segmentation and VQA, which pathoinfer does not run

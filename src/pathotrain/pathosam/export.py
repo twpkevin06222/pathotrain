@@ -250,6 +250,7 @@ def export(
     mlflow_db: str | Path | None = None,
     concept_checkpoint: str | Path | None = None,
     icc: bool | None = None,
+    stain_target: str | Path | None = None,
 ) -> Path:
     """Write the model folder for serving (patholamina's sam3 service) to ``out_dir``:
 
@@ -262,8 +263,9 @@ def export(
     - ``model_card.json``: pathoinfer's ``PromptableCard`` (its ``docs/model_contract.md``):
       task ``promptable_segmentation``, framework ``hf``, ``input.mpp`` (the training mpp,
       :func:`training_mpp`), ``input.icc`` (``icc``: whether the training tiles were
-      ICC-converted, or for zero-shot SAM 3 whether to convert) and ``input.tile_size``, and
-      ``prompt_vocabulary``
+      ICC-converted, or for zero-shot SAM 3 whether to convert), ``input.stain_normalization`` when
+      ``stain_target`` says they were normalised (:func:`pathotrain.experiment.card_stain`),
+      ``input.tile_size``, and ``prompt_vocabulary``
       (:func:`vocabulary`), the text prompts SAM 3 finds nuclei with on H&E, each with
       synonyms and the class it suggests. It defaults to the concept checkpoint's
       ``phrases`` (type as class), else :data:`PROMPT_VOCABULARY`. Classes are ``0..max
@@ -285,6 +287,8 @@ def export(
             "tile folders (and zero-shot SAM 3) record no colour handling: pass icc "
             "(--icc or --no-icc)"
         )
+
+    stain = None if stain_target is None else experiment.card_stain(stain_target)
 
     halves = []  # (model, merge), the tracker first
     cfg, revision = {}, SAM3_REVISION
@@ -365,6 +369,8 @@ def export(
             },
         },
     }
+    if stain is not None:  # pathoinfer 0.2.4 and older refuse a card with the key
+        card["input"]["stain_normalization"] = stain
     (out / experiment.CARD_FILE).write_text(json.dumps(card, indent=2) + "\n")
     if register is not None:
         experiment.register_folder(
@@ -523,6 +529,11 @@ def main(argv: list[str] | None = None) -> None:
         help="whether training tiles were ICC-converted (required for the model folder)",
     )
     parser.add_argument(
+        "--stain-target",
+        help="what training tile folders were Macenko-normalised to, if they were: "
+        "'reference' (patchology's stains), an image or a .json of stains",
+    )
+    parser.add_argument(
         "--prompt",
         action="append",
         dest="prompts",
@@ -554,6 +565,7 @@ def main(argv: list[str] | None = None) -> None:
         args.mlflow_db,
         args.concept_checkpoint,
         icc=args.icc,
+        stain_target=args.stain_target,
     )
 
 

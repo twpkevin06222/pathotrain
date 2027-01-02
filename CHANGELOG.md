@@ -5,6 +5,14 @@ All notable changes to pathotrain are listed here. Versions follow
 (0.2.0) may contain breaking changes and a patch release (0.1.1) contains
 fixes only.
 
+## Unreleased
+
+- Fixed: exports left stain normalisation out of the model card without a word, so
+  pathoinfer ran Macenko-trained models on tiles that were not normalised. Cards now record
+  it (`input.stain_normalization`) from `data.color`; for models trained on normalised tile
+  folders, pass the new `--stain-target`. Export such models again. Their cards need a
+  pathoinfer newer than 0.2.4; other cards are unchanged.
+
 ## 0.1.5
 
 - Added: `best.json` beside `best.ckpt` (in `output_dir` for `pathovlm`), with the

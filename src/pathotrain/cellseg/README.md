@@ -70,7 +70,8 @@ and each instance's type, the same code validation uses.
 (`task: instance`, outputs `np`, `hv`, `nt`): pathoinfer runs the same watershed per tile
 and writes typed nucleus polygons as GeoJSON and Parquet. Classes need
 names (`task.class_names`). Tile folders record no resolution, so `--mpp`,
-`--icc`/`--no-icc` and `--size` are required. A ViT-g CellViT writes its 4.8 GB of
+`--icc`/`--no-icc` and `--size` are required, and `--stain-target` if the tiles were stain
+normalised. A ViT-g CellViT writes its 4.8 GB of
 weights to `model.onnx.data`, which must stay beside the graph.
 
 ## CellViT++ cell classifier

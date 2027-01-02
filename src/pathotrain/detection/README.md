@@ -195,7 +195,7 @@ python -m pathotrain.detection.export runs/det01/checkpoints/best.ckpt models/de
 ```
 
 The output folder is a pathoinfer model folder (`model.onnx` plus `model_card.json`,
-also embedded under the `model_card` metadata key). Resolution, ICC, class names and
+also embedded under the `model_card` metadata key). Resolution, ICC, stain normalisation, class names and
 colours, `--name`, `--version`, `--overlap` and the MLflow run id work as in the
 segmentation export (`../segmentation/README.md`); detection cards have no background
 class. The card's output records `boxes`, `scores`, `labels`, `xyxy` tile pixels and

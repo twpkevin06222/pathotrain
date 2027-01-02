@@ -169,7 +169,8 @@ This writes the model folder that pathoinfer runs (task `promptable_segmentation
 
 Tile folders record no resolution or colour handling, so `--mpp` and `--icc`/`--no-icc`
 are required: say whether the training tiles were converted to sRGB with the slide's ICC
-profile, and pathoinfer reads slides the same way.
+profile, and pathoinfer reads slides the same way. Add `--stain-target` if they were stain
+normalised.
 `--register NAME` logs the folder to MLflow (`--mlflow-db`, default the config's) and
 registers it as a new version of NAME, with the card at the version's artifact root. Without
 `--checkpoint`, the export is zero-shot SAM 3 (`--checkpoint` is the tracker's).

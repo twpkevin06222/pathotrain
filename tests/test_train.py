@@ -373,6 +373,42 @@ def test_card_follows_the_training_config_and_refuses_contradictions(tmp_path):
         model_card(cfg, "segmentation", 64, "m.onnx", output, overlap=1.0)
 
 
+def test_card_records_stain_normalisation(tmp_path):
+    import json
+
+    from patchology.color import REFERENCE_STAINS, load_stains
+    from pathotrain.experiment import model_card
+
+    def stain(**kwargs):
+        output = {"tensor": "logits", "activation": "logits", "n_classes": 2}
+        card = model_card(cfg, "segmentation", 64, "m.onnx", output, **kwargs)
+        return card["input"].get("stain_normalization", "absent")
+
+    reference = REFERENCE_STAINS.to_dict()
+    target = tmp_path / "stains.json"
+    target.write_text(json.dumps(reference | {"max_concentrations": [1.5, 1.0]}))
+    custom = load_stains(target).to_dict()  # as training reads it: unit vectors
+    assert custom["max_concentrations"] == [1.5, 1.0]
+
+    cfg = _cfg(tmp_path / "run")
+    cfg["data"]["train"] = {"slides": [], "tiling": {"tile_size": 64, "tile_mpp": 0.5}}
+    cfg["data"]["color"] = {"icc": True}
+    assert stain() == "absent"  # not null: older pathoinfer versions refuse the key
+    cfg["data"]["color"] = {"stain_normalization": "macenko"}
+    assert stain() == {"method": "macenko", "target": reference, "sample_tiles": 64}
+    cfg["data"]["color"] |= {"stain_target": str(target), "stain_sample_tiles": 8}
+    assert stain() == {"method": "macenko", "target": custom, "sample_tiles": 8}
+    with pytest.raises(ValueError, match="tile folders"):
+        stain(stain_target="reference")
+    target.unlink()
+    with pytest.raises(FileNotFoundError, match="stains.json"):
+        stain()
+
+    cfg["data"]["train"] = {"images": "unused", "masks": "unused"}  # ignores data.color
+    assert stain(mpp=0.5, icc=False) == "absent"
+    assert stain(mpp=0.5, icc=False, stain_target="reference")["target"] == reference
+
+
 def test_classes_need_real_names_and_take_colour_overrides(tmp_path):
     from pathotrain.experiment import TAB20, card_classes
 

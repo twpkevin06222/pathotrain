@@ -71,7 +71,8 @@ Three ways, set by `model.freeze` and an `augmentation` section:
 The ONNX graph is the whole classifier: `image` (batch, 3, 224, 224), normalised with
 the backbone's mean and std, to `logits` (batch, num_classes). It is written as a
 pathoinfer model folder with a classification `model_card.json`. Tile folders record
-no resolution or colour handling, so `--mpp` and `--icc`/`--no-icc` are required;
+no resolution or colour handling, so `--mpp` and `--icc`/`--no-icc` are required,
+and `--stain-target` if the tiles were stain normalised;
 `--mpp` is the resolution of the 224 px input (448 px tiles at 0.25 um/px give 0.5).
 
 ## Results
