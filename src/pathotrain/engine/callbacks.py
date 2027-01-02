@@ -3,6 +3,7 @@ synced across ranks, so every rank takes the same decision. A validation without
 a callback's ``monitor`` (e.g. a metric the task reports only every few epochs)
 is skipped by it."""
 
+import json
 import math
 from pathlib import Path
 
@@ -16,8 +17,19 @@ def _improved(value: float, best: float | None, mode: str) -> bool:
     return best is None or (value > best if mode == "max" else value < best)
 
 
+def write_best(
+    path: Path, monitor: str, epoch: float, step: int, metrics: dict[str, float]
+) -> None:
+    """Write ``best.json``: where the best checkpoint was reached and all of that
+    validation's metrics (null where undefined: JSON has no NaN)."""
+    values = {k: float(v) if math.isfinite(v) else None for k, v in metrics.items()}
+    best = {"monitor": monitor, "value": values[monitor], "epoch": epoch, "step": step}
+    path.write_text(json.dumps({**best, "metrics": values}, indent=2) + "\n")
+
+
 class ModelCheckpoint:
-    """Keep ``best.ckpt`` (weights only) at the best ``monitor`` value and
+    """Keep ``best.ckpt`` (weights only) at the best ``monitor`` value, with
+    ``best.json`` (its epoch, step and validation metrics) beside it, and
     ``last.ckpt`` (full state, for resuming) after every epoch.
 
     ``mode`` is ``"max"`` or ``"min"``. The best value and epoch are saved in
@@ -61,6 +73,14 @@ class ModelCheckpoint:
                 value=self.best,
                 **self.extra,
             )
+            if trainer.fabric.is_global_zero:
+                write_best(
+                    self.best_path.with_suffix(".json"),
+                    self.monitor,
+                    trainer.epoch,
+                    trainer.step,
+                    metrics,
+                )
 
     def on_epoch_end(self, trainer) -> None:
         # After every on_validation_end, so other callbacks' state is current too.

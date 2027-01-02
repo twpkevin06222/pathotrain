@@ -1,5 +1,6 @@
 """Hugging Face Trainer callbacks that make a TRL run look like any pathotrain run:
-the same MLflow / CSV loggers and metric names, and provenance in every checkpoint."""
+the same MLflow / CSV loggers and metric names, ``best.json``, and provenance in every
+checkpoint."""
 
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import torch
 from lightning_fabric.loggers import Logger
 from transformers import TrainerCallback
 
+from pathotrain.engine.callbacks import write_best
 from pathotrain.engine.trainer import peak_gpu_memory
 
 # The end-of-training summary of the HF Trainer (logged once, as its own keys).
@@ -33,8 +35,8 @@ class PathotrainLogging(TrainerCallback):
     """Forwards the trainer's logs to pathotrain's loggers (``MLflowLogger``,
     ``CSVLogger``) under pathotrain names, from the main process only, with
     PyTorch's peak GPU memory since the previous log (``system/gpu_peak_*_gb``);
-    at the end, logs the best checkpoint as :class:`~pathotrain.engine.ModelCheckpoint`
-    does."""
+    writes ``best.json`` into the output folder when the best checkpoint is saved and, at
+    the end, logs that checkpoint, as :class:`~pathotrain.engine.ModelCheckpoint` does."""
 
     def __init__(self, loggers: list[Logger], monitor: str) -> None:
         self.loggers, self.monitor = loggers, monitor
@@ -49,6 +51,20 @@ class PathotrainLogging(TrainerCallback):
             metrics |= peak_gpu_memory(torch.device("cuda", torch.cuda.current_device()))
         for lg in self.loggers:
             lg.log_metrics(metrics, step=state.global_step)
+
+    def on_save(self, args, state, control, **kwargs):
+        if not state.is_world_process_zero or state.best_global_step != state.global_step:
+            return
+        # The loss and the generation scores are logged separately, both at this step.
+        metrics = {
+            pathotrain_name(k): v
+            for logs in state.log_history
+            if logs["step"] == state.global_step
+            for k, v in logs.items()
+            if k.startswith("eval_")
+        }
+        path = Path(args.output_dir) / "best.json"
+        write_best(path, self.monitor, state.epoch, state.global_step, metrics)
 
     def on_train_end(self, args, state, control, **kwargs):
         if not state.is_world_process_zero:

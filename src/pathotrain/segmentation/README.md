@@ -356,6 +356,7 @@ The output folder is a pathoinfer model folder: `model.onnx` plus `model_card.js
 | File | When | Contents |
 |---|---|---|
 | `best.ckpt` | `monitor` beats the best so far (strictly; NaN never counts) | weights only: `model`, `epoch`, `step`, `monitor`, `value` (+ `config`) |
+| `best.json` | with `best.ckpt` | `monitor`, `value`, `epoch`, `step` and all `metrics` of that validation |
 | `last.ckpt` | after every epoch | `model`, `optimizer`, `epoch`, `step` and callback state, for resuming (+ `config`) |
 
 - Resume with `trainer.fit(..., ckpt_path="checkpoints/last.ckpt")`. The

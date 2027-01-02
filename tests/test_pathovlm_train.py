@@ -102,6 +102,11 @@ def test_trl_run_logs_like_pathotrain_and_saves_adapter_checkpoints(tmp_path, mo
     adapter = json.loads((checkpoints[0] / "adapter_config.json").read_text())
     assert all("text_model" in m for m in adapter["target_modules"])  # not the vision tower
     assert result["best_checkpoint"] in {str(c) for c in checkpoints}
+    best = json.loads((run / "best.json").read_text())
+    assert result["best_checkpoint"].endswith(f"checkpoint-{best['step']}")
+    assert best["monitor"] == "val/closed_acc" and best["value"] == result["best/val/closed_acc"]
+    assert best["epoch"] == best["step"] / 4  # 4 steps per epoch
+    assert {"val/loss", "val/closed_acc", "val/open_f1"} <= best["metrics"].keys()
 
     with open(run / "logs/version_0/metrics.csv", newline="") as f:
         columns = set(csv.DictReader(f).fieldnames)
