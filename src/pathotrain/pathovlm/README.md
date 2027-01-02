@@ -222,11 +222,12 @@ Example configs: `configs/qwen3-vl-2b.example.yaml`,
   (`adapter_model.safetensors`, 67 MB for Qwen3-VL-2B at rank 16), optimizer and
   scheduler state for `--resume`, and `provenance.json` (base model and
   revision, image settings, LoRA settings, prompt, git commit, pathotrain and
-  TRL versions).
+  TRL versions). `<output_dir>/best.json` holds the best checkpoint's step, epoch
+  (fractional) and validation metrics.
 
 ```
 runs/<name>/
-  config.yaml  train.log
+  config.yaml  train.log  best.json
   checkpoint-500/  adapter_model.safetensors  adapter_config.json  provenance.json  optimizer.pt ...
   logs/version_0/metrics.csv
 ```

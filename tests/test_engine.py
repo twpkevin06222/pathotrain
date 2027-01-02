@@ -1,5 +1,6 @@
 import csv
 import itertools
+import json
 from types import SimpleNamespace
 
 import mlflow
@@ -87,6 +88,10 @@ def test_fit_logs_checkpoints_and_resumes(tmp_path, tracking):
     assert "optimizer" not in best and best["value"] == checkpoint.best
     assert best["epoch"] == checkpoint.best_epoch and best["monitor"] == "val/miou"
     assert {"optimizer", "callbacks"} <= last.keys()
+    summary = json.loads((tmp_path / "best.json").read_text())
+    assert summary["metrics"].keys() == metrics.keys()
+    assert summary["metrics"]["val/miou"] == summary["value"]
+    assert all(summary[k] == best[k] for k in ("monitor", "value", "epoch", "step"))
     _task().model.load_state_dict(best["model"])  # plain keys, loads without Fabric
 
     (run,) = tracking.search_runs([tracking.get_experiment_by_name("pathotrain").experiment_id])
@@ -230,6 +235,23 @@ def test_callbacks_skip_validations_without_their_monitor(tmp_path):
         checkpoint.on_validation_end(trainer, {"val/loss": 1.0})
     assert not trainer.should_stop and checkpoint.best is None
     checkpoint.on_fit_end(trainer)  # warns that no best.ckpt was written
+
+
+def test_best_json_follows_the_best_validation_only(tmp_path):
+    trainer = SimpleNamespace(
+        epoch=0, step=0, save=lambda *a, **k: None, fabric=SimpleNamespace(is_global_zero=True)
+    )
+    checkpoint = ModelCheckpoint(tmp_path)
+    for miou in (0.5, 0.7, 0.6):
+        trainer.epoch, trainer.step = trainer.epoch + 1, trainer.step + 10
+        checkpoint.on_validation_end(trainer, {"val/miou": miou, "val/iou_rare": float("nan")})
+    assert json.loads((tmp_path / "best.json").read_text()) == {
+        "monitor": "val/miou",
+        "value": 0.7,
+        "epoch": 2,
+        "step": 20,
+        "metrics": {"val/miou": 0.7, "val/iou_rare": None},  # valid JSON: no NaN
+    }
 
 
 def test_fit_stores_checkpoint_extra_and_takes_a_sampler(tmp_path, tracking):

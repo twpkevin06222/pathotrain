@@ -98,8 +98,22 @@ Every run writes to its `output_dir`:
 runs/<name>/
   config.yaml          the config as run (a changed config is refused unless resuming)
   train.log            console log
-  checkpoints/         best.ckpt (weights + config), last.ckpt (full state, for --resume)
+  checkpoints/         best.ckpt (weights + config), last.ckpt (full state, for --resume),
+                       best.json (best.ckpt's epoch, step and validation metrics)
   logs/version_0/      metrics.csv, hparams.csv
+```
+
+`best.json` is rewritten whenever `best.ckpt` is; a metric that was undefined (NaN) is
+`null`. `pathovlm` writes it to `output_dir` itself, for its best `checkpoint-N/`:
+
+```json
+{
+  "monitor": "val/miou",
+  "value": 0.742,
+  "epoch": 14,
+  "step": 5320,
+  "metrics": {"val/loss": 0.31, "val/miou": 0.742, "val/iou_tumor": 0.78}
+}
 ```
 
 Set `mlflow_db: ~/project/mlflow.db` in the config to also log to MLflow
