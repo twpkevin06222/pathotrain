@@ -113,11 +113,38 @@ def test_fit_logs_checkpoints_and_resumes(tmp_path, tracking):
     longer.fit(_task(), _loader(), _loader(), ckpt_path=tmp_path / "last.ckpt")
     assert (longer.epoch, longer.step) == (4, 3 * 2 + 4)
     # The lr follows the 4-epoch schedule from the resumed step, not the old 3-epoch one.
-    fresh, schedule = _task().configure_optimizers(longer.step, 4)
+    fresh, schedule = _task().configure_optimizers(4 * 4, 4)
     for _ in range(longer.step):
         fresh.step()
         schedule.step()
     assert longer.optimizer.param_groups[0]["lr"] == pytest.approx(fresh.param_groups[0]["lr"])
+
+
+@pytest.mark.parametrize("warmup_epochs", [0, 1])
+def test_resumed_lr_matches_an_uninterrupted_run(tmp_path, warmup_epochs):
+    class StopAt:
+        def __init__(self, epoch):
+            self.epoch = epoch
+
+        def on_epoch_end(self, trainer):
+            trainer.should_stop = trainer.epoch == self.epoch
+
+    def lrs(name, stop=None, ckpt_path=None):
+        task = SegmentationTask(torch.nn.Conv2d(3, 2, 1), 2, warmup_epochs=warmup_epochs)
+        csv_logger = CSVLogger(tmp_path / name)
+        Trainer(
+            TrainerConfig(max_epochs=6, **{**CPU, "log_interval": "step"}),
+            callbacks=[ModelCheckpoint(tmp_path / name), StopAt(stop)],
+            loggers=[csv_logger],
+        ).fit(task, _loader(), ckpt_path=ckpt_path)
+        rows = _rows(f"{csv_logger.log_dir}/metrics.csv")
+        return [float(r["train/lr"]) for r in rows if r.get("train/lr")]
+
+    full = lrs("full")
+    first = lrs("first", stop=3)
+    resumed = lrs("resumed", ckpt_path=tmp_path / "first/last.ckpt")
+    assert len(resumed) == 3 * 4
+    assert first + resumed == pytest.approx(full)
 
 
 @pytest.mark.parametrize(("interval", "rows"), [("epoch", 2), ("step", 2 * 4 + 2)])

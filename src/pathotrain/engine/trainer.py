@@ -245,12 +245,16 @@ class Trainer:
             **({} if partial else {"model": self.task.model}),
             **self.task.checkpoint_state(),
         }
+        start_lrs = [g["lr"] for g in self.optimizer.param_groups]
         rest = self.fabric.load(path, {**modules, "optimizer": self.optimizer})
         if partial:
             load_trainable_state(self.task.model, rest["model"])
         if self.scheduler is not None:
             # A saved scheduler state would carry the old run length (cosine T_max), so a
-            # longer resumed run would raise the lr again; replay the new schedule instead.
+            # longer resumed run would raise the lr again; replay the new schedule instead,
+            # from its own start: the loaded lrs are already decayed, and it scales them.
+            for group, lr in zip(self.scheduler.optimizer.param_groups, start_lrs, strict=True):
+                group["lr"] = lr
             with warnings.catch_warnings():
                 warnings.filterwarnings(
                     "ignore", "Detected call of `lr_scheduler.step", UserWarning

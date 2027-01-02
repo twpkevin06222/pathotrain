@@ -11,6 +11,9 @@ fixes only.
   monitored metric, its value, the epoch, the step and all metrics of that validation.
 - Changed: the `detection` extra now installs rfdetr 1.14.2 (was 1.11.2) and
   torch-hungarian 0.4.0 (was 0.1.0rc0). Existing checkpoints still load.
+- Fixed: a run resumed with `--resume` continued at too low a learning rate when
+  `warmup_epochs` was 0 (the cosine decay was applied twice), e.g. at half the right
+  rate from the middle of a run.
 
 ## 0.1.4
 
