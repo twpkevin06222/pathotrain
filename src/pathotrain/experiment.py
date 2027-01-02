@@ -14,7 +14,8 @@ from loguru import logger
 from torch import nn
 from torch.utils.data import DataLoader, Dataset, Sampler
 
-from patchology import ColorConfig, TilingConfig
+from patchology import ColorConfig, TilingConfig, load_stains
+from patchology.color import REFERENCE_STAINS, StainSource
 from pathotrain.dataloader.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from pathotrain.engine import (
     CSVLogger,
@@ -349,6 +350,15 @@ TAB20 = [
 CARD_FILE = "model_card.json"
 
 
+def card_stain(target: StainSource, sample_tiles: int = 64) -> dict:
+    """A card's ``input.stain_normalization`` for tiles Macenko-normalised to ``target``
+    (``"reference"``: patchology's reference stains)."""
+    if isinstance(target, str) and target == "reference":
+        target = REFERENCE_STAINS
+    stains = load_stains(target).to_dict()
+    return {"method": "macenko", "target": stains, "sample_tiles": sample_tiles}
+
+
 def model_card(
     cfg: dict,
     task: str,
@@ -358,6 +368,7 @@ def model_card(
     *,
     mpp: float | None = None,
     icc: bool | None = None,
+    stain_target: str | Path | None = None,
     name: str | None = None,
     version: str = "1",
     overlap: float = 0.25,
@@ -368,13 +379,18 @@ def model_card(
     pathoinfer owns the schema (its ``docs/model_contract.md``); pathotrain writes it
     without importing pathoinfer. ``output`` is the task's output object. ``mpp`` and
     ``icc`` come from the training config when it tiled slides; a model trained on tile
-    folders must be given both, as nothing records them. ``overlap`` is the tile overlap
-    to infer with (``recommended_overlap``); ``run_id`` the MLflow training run.
+    folders must be given both, as nothing records them. Stain normalisation comes from the
+    config too; for tile folders, ``stain_target`` is what their tiles were normalised to
+    (``"reference"``, an image or a ``.json`` of stains; None: they were not).
+    ``overlap`` is the tile overlap to infer with (``recommended_overlap``); ``run_id`` the
+    MLflow training run.
 
     Raises:
         ValueError: mpp or icc unknown, a class has no name, or ``mpp`` contradicts the
             training resolution.
+        FileNotFoundError: the stain target's file does not exist.
     """
+    stain = None if stain_target is None else card_stain(stain_target)
     train = cfg["data"]["train"]
     if "slides" in train:
         trained_mpp = TilingConfig(**train.get("tiling", {})).tile_mpp
@@ -382,10 +398,15 @@ def model_card(
             raise ValueError(f"the model trained at {trained_mpp} mpp; got mpp={mpp}")
         mpp = trained_mpp
         color = train.get("color", cfg["data"].get("color"))  # a split overrides the shared value
-        trained_icc = ColorConfig(**(color or {})).icc
+        color = ColorConfig(**(color or {}))
+        trained_icc = color.icc
         if icc is not None and icc != trained_icc:
             raise ValueError(f"the model trained with icc={trained_icc}; got icc={icc}")
         icc = trained_icc
+        if stain is not None:
+            raise ValueError("stain_target is for tile folders; this model's config records it")
+        if color.stain_normalization is not None:
+            stain = card_stain(color.stain_target, color.stain_sample_tiles)
     if mpp is None or icc is None:
         raise ValueError(
             "the model trained on tile folders, which do not record their resolution or "
@@ -420,6 +441,8 @@ def model_card(
             "source_metadata": {"pathotrain": onnx_metadata(cfg, task, size, {})},
         },
     }
+    if stain is not None:  # pathoinfer 0.2.4 and older refuse a card with the key
+        card["input"]["stain_normalization"] = stain
     if task in ("segmentation", "instance"):
         card["background_id"] = 0
     elif task == "classification":

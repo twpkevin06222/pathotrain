@@ -33,11 +33,12 @@ def export(
     *,
     mpp: float | None = None,
     icc: bool | None = None,
+    stain_target: str | Path | None = None,
     name: str | None = None,
     version: str = "1",
 ) -> Path:
     """Write ``checkpoint``'s classifier to ``path`` as ONNX, with ``model_card.json``
-    beside it, and return the path. ``mpp``, ``icc``, ``name``, ``version``: see
+    beside it, and return the path. ``mpp``, ``icc``, ``stain_target``, ``name``, ``version``: see
     :func:`pathotrain.experiment.model_card`; ``register``: as
     :func:`pathotrain.experiment.register_onnx`."""
     classifier, cfg = train.load_model(checkpoint)
@@ -56,6 +57,7 @@ def export(
         {"tensor": "logits", "activation": "logits", "n_classes": n},
         mpp=mpp,
         icc=icc,
+        stain_target=stain_target,
         name=name,
         version=version,
         overlap=0.0,
@@ -78,6 +80,11 @@ def main(argv: list[str] | None = None) -> None:
         action=argparse.BooleanOptionalAction,
         help="whether training tiles were ICC-converted (required)",
     )
+    parser.add_argument(
+        "--stain-target",
+        help="what training tile folders were Macenko-normalised to, if they were: "
+        "'reference' (patchology's stains), an image or a .json of stains",
+    )
     parser.add_argument("--name", help="card name (default: the experiment name)")
     parser.add_argument("--version", default="1", help="card version (default: 1)")
     parser.add_argument("--register", help="also register the graph in MLflow under this name")
@@ -92,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
         args.mlflow_db,
         mpp=args.mpp,
         icc=args.icc,
+        stain_target=args.stain_target,
         name=args.name,
         version=args.version,
     )

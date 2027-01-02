@@ -612,7 +612,7 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
     monkeypatch.setattr(pathosam_export, "_sam3_snapshot", lambda revision: snapshot)
 
     pathosam_export.main(
-        [str(tmp_path / "out"), "--mpp", "0.25", "--icc"]
+        [str(tmp_path / "out"), "--mpp", "0.25", "--icc", "--stain-target", "reference"]
         + ["--concept-checkpoint", str(tmp_path / "c.ckpt")]
     )
     out = tmp_path / "out"
@@ -624,6 +624,7 @@ def test_model_folder_merges_the_concept_model_and_takes_its_phrases(monkeypatch
     assert torch.equal(merged[vit], base[vit])  # the frozen ViT is not written
     card = json.loads((out / "model_card.json").read_text())
     assert card["input"]["icc"] is True
+    assert card["input"]["stain_normalization"]["method"] == "macenko"
     assert card["prompt_vocabulary"] == [
         {"phrase": "cell", "synonyms": ["nucleus"], "class_id": 0},
         {"phrase": "neoplastic cell", "synonyms": [], "class_id": 5},

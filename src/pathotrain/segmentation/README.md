@@ -296,8 +296,8 @@ data:
   replaces the whole shared section for that split, e.g. to test robustness.
 - Tile folders ignore `color`: their colours are fixed when the tiles are exported (pass
   `color=ColorConfig(...)` to the exporter).
-- pathoinfer applies ICC as the model card says, but has no stain normalisation, and the
-  card does not record it. Leave it off for models to be served there.
+- The exported model card records both, and pathoinfer applies them. Cards with stain
+  normalisation need pathoinfer 0.2.5 or newer.
 
 ### Evaluation
 
@@ -368,6 +368,10 @@ The output folder is a pathoinfer model folder: `model.onnx` plus `model_card.js
   `data.color.icc`, default off). A model trained on tile folders has neither, so
   `--mpp` and `--icc`/`--no-icc` are required; on slide-trained models they must agree
   with the config or the export refuses.
+- `input.stain_normalization` also comes from `data.color`, with the target's stain values,
+  so a `stain_target` file must still be there at export. If tile folders were exported
+  with stain normalisation, pass `--stain-target` (`reference`, an image or a `.json`);
+  nothing else records it, and the export cannot warn you.
 - Classes are `{id, name, color}`: names from `task.class_names`, else the class map
   (label 0 is `background`, the card's `background_id`); an unnamed class stops the
   export. Colours are tab20 unless the top-level `class_colors` overrides them

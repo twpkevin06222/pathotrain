@@ -23,3 +23,7 @@ updates:
       # installs torch<2.16 first. Remove together with the bound in pyproject.toml.
       - dependency-name: torch
         versions: [">=2.16"]
+      # trl 1.21.0 removed trl.experimental.online_dpo, which pathovlm's online_dpo stage
+      # imports. Remove once that stage no longer needs it.
+      - dependency-name: trl
+        versions: [">1.17.1"]
